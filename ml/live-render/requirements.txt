@@ -1,0 +1,6 @@
+# LiveRender training/export environment (ml/live-render). Installed outside the repo:
+#   uv venv --python 3.11 ~/.cache/clothseeker/live-render/venv
+#   uv pip install --python ~/.cache/clothseeker/live-render/venv/bin/python -r ml/live-render/requirements.txt
+torch==2.6.0
+onnx==1.17.0
+numpy==2.2.6

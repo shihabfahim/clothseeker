@@ -1,0 +1,56 @@
+# LiveRender: a realistic live mirror, on the device, for free
+
+The live mirror ([docs/developers/live-try-on.md](../../docs/developers/live-try-on.md)) bends the garment's catalogue picture over the customer: live, but it looks pasted on. Photo-real live try-on (e.g. Decart's anywear) regenerates every frame with a large video model on datacenter GPUs, paid per second. LiveRender is the free version of that idea, scaled down: a **small network that repaints the garment area of each mirror frame so it looks worn**, running in the customer's browser (ONNX Runtime Web, WebGPU).
+
+It is **trained by distillation**. The realistic but slow try-on model (CatVTON, about 50 s a photo on the Mac mini) is the teacher. The input is the mirror's own frame (camera plus garment overlay); the target is CatVTON's photo of the same person in the same garment. The network also gets its previous output, so frames stay consistent and don't flicker. See `model.py` for the inputs and outputs. Its output only replaces the garment area (a blend mask), so the face, hands and room stay the camera's own pixels.
+
+This folder is **training code, never deployed**. Model files are generated outside the repo (it's on iCloud).
+
+## Plan
+
+| Step | What | Status |
+|---|---|---|
+| 1. Speed test | Untrained variants timed in Chrome on WebGPU and WebAssembly, next to the mirror's own models | **Done 2026-11-28: go, WebGPU only** |
+| 2. Dataset | AI-generated people × our garments × poses: the mirror's frame (input) and CatVTON's photo (target) | |
+| 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | |
+| 4. In the shop | A "Realistic" switch in the live mirror on WebGPU devices; the overlay stays the fallback | |
+
+## Setup
+
+```bash
+uv venv --python 3.11 ~/.cache/clothseeker/live-render/venv
+uv pip install --python ~/.cache/clothseeker/live-render/venv/bin/python -r ml/live-render/requirements.txt
+```
+
+## Step 1: the speed test
+
+```bash
+cd ml/live-render && ~/.cache/clothseeker/live-render/venv/bin/python export_speed_models.py <out-dir>
+cd ../.. && WEBGPU_ONLY=1 pnpm exec tsx ml/live-render/speed-test.ts <out-dir>
+```
+
+Untrained weights cost the same to run as trained ones. The test uses the shop's pinned ONNX Runtime Web in Chrome. Times are the median of 30 runs and include sending the input and reading the output back, as the mirror would.
+
+**Results on the Mac mini (Apple M1, 8 GB, Chrome, 2026-11-28)**, ms per frame:
+
+| | WebGPU | WebAssembly |
+|---|---|---|
+| Mirror body (RTMPose-s), every frame | 18 | 43 |
+| Mirror outline (MODNet), every 2nd frame | 54 | 309 (the selfie model is used instead) |
+| **LiveRender plain, width 16, fp16, 192×256 (1.22M parameters)** | **17.8** | |
+| LiveRender plain, width 16, fp32, 192×256 | 21.6 | |
+| LiveRender plain, width 32, fp16, 192×256 (4.89M) | 36.9 | |
+| LiveRender plain, width 16, fp16, 256×352 | 31.5 | |
+| LiveRender separable, width 16, fp16, 192×256 (0.15M) | 16.0 | 40 (fp32) |
+| LiveRender separable, width 32, fp16, 192×256 (0.57M) | 27.1 | 102 (fp32) |
+| LiveRender plain, width 48, fp16, 192×256 (11.0M) | 80.8 | |
+
+What it shows:
+
+- **The mirror already uses about 45 ms a frame** on WebGPU (body 18 ms, plus the outline's 54 ms every other frame). At 15 frames a second (67 ms a frame), LiveRender gets about 20 ms.
+- **Plain 3×3 convolutions beat depthwise-separable ones on WebGPU.** Plain width 16 has 8× the parameters of separable width 16 (1.22M against 0.15M) at about the same time. That's the candidate: **plain, width 16, fp16, 192×256: about 18 ms**, so about 15 frames a second with everything else the mirror does.
+- fp16 saves 10–20%. About 10 ms of each run is fixed cost (upload, dispatch, read back), whatever the network's size.
+- More room, if needed: the outline every 3rd frame instead of every 2nd frees about 9 ms a frame. That would allow plain width 32 (4.9M, 37 ms) at about 13 frames a second.
+- **WebAssembly is far too slow**: even the smallest variant takes 40 ms on top of a mirror that is already slower there. The realistic mode is **WebGPU only**; other devices keep the overlay.
+- **Resolution is the honest limit**: the person crop is 192×256, upscaled for display. It will look softer than paid services.
+- Not yet measured: phones (needs an HTTPS page on the phone), and CatVTON's speed on Kaggle's free GPUs (needs a Kaggle account).
