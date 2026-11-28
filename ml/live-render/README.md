@@ -12,7 +12,7 @@ This folder is **training code, never deployed**. Model files are generated outs
 |---|---|---|
 | 1. Speed test | Untrained variants timed in Chrome on WebGPU and WebAssembly, next to the mirror's own models | **Done 2026-11-28: go, WebGPU only** |
 | 2. Dataset | AI-generated people × our garments × poses: the mirror's frame (input) and CatVTON's photo (target) | **Tools done 2026-11-28; collecting** (400 people, 2,000 pairs) |
-| 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | |
+| 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | **Tools done and checked 2026-11-28; first real run when ~600 pairs are ready** |
 | 4. In the shop | A "Realistic" switch in the live mirror on WebGPU devices; the overlay stays the fallback | |
 
 ## Setup
@@ -74,3 +74,20 @@ Everything goes to `~/.cache/clothseeker/live-render/data` (or `LIVE_RENDER_DATA
 **Checked on the pilot** (6 people, 30 pairs, 2026-11-28): every input was placed (no "no body"), and the teacher's photos line up with the inputs (same person, pose and room). The mirror's shirt sits bulky and flat; the teacher's follows the body, with folds and the room's light. That difference is what LiveRender learns.
 
 **Licence:** the teacher (CatVTON) weights are non-commercial, so the trained LiveRender is too: fine for this academic prototype, not for a commercial launch.
+
+## Step 3: training
+
+| Script | What it does |
+|---|---|
+| `prepare.py [data-dir]` | Crops every finished pair around the garment: the mirror's coverage grown a fifth of its width for each arm, in the model's 3:4 shape, stored at 1.5× (288×384) so training can vary scale and position. `crops/<pair>.npz`, about 220 KB a pair (2,000 pairs ≈ 440 MB). The live mirror will crop the same way from its own coverage (`crop_box`). |
+| `train.py --data … --out …` | Trains on NVIDIA (CUDA), Apple (MPS) or the CPU. Holds out every tenth person (by a hash of the id), so the numbers are on people it never saw; `l1_mirror` is how far today's mirror is from the teacher, the number to beat. Saves the best weights, held-out samples (mirror \| LiveRender \| teacher) and a log, and with `--export` the browser's model (`live-render.onnx`, float16 inside). |
+| `kaggle_train.py [--steps] [--perceptual] [--dry-run]` | Uploads the crops as a **private** Kaggle dataset, runs `train.py` as a private script on a free T4 GPU, waits and downloads the results to `~/.cache/clothseeker/live-render/runs/<time>/`. Needs `~/.kaggle/kaggle.json` (kaggle.com → Settings → API → Create New Token; never in the repo). `--dry-run` runs the same joined script here for 20 steps first. |
+
+**How it learns:**
+
+- **Augmentation:** scale and position ±12% / ±5%, mirroring, the room's light (gain, tint, gamma; the same for the frame and the teacher), and webcam noise on the frame only.
+- **The previous frame (self-anchoring):** in 35% of examples it is the mirror's own frame (a first frame). Otherwise it is the teacher's photo moved by up to 3%, scaled ±3%, softened and slightly recoloured, so the model learns to use its last answer without copying it blindly.
+- **Losses:** L1 on the composited picture, L1 on its edges (×0.5), and optionally a perceptual loss (VGG16's early layers, `--perceptual`, 0.1 by default on Kaggle), which rewards real texture over blur.
+- AdamW, learning rate 2e-3 with warm-up and cosine decay, gradient clipping.
+
+**Checked 2026-11-28 on the 3 pairs then finished:** on the M1 GPU the network learns them (L1 0.063 → 0.034 in 600 steps, about a minute: memorising, not yet generalising). The perceptual loss and the export work. The joined Kaggle script runs in a dry run. The exported model runs in 17.4 ms on WebGPU in Chrome, as the speed test predicted.
