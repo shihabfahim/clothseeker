@@ -11,7 +11,7 @@ This folder is **training code, never deployed**. Model files are generated outs
 | Step | What | Status |
 |---|---|---|
 | 1. Speed test | Untrained variants timed in Chrome on WebGPU and WebAssembly, next to the mirror's own models | **Done 2026-11-28: go, WebGPU only** |
-| 2. Dataset | AI-generated people × our garments × poses: the mirror's frame (input) and CatVTON's photo (target) | |
+| 2. Dataset | AI-generated people × our garments × poses: the mirror's frame (input) and CatVTON's photo (target) | **Tools done 2026-11-28; collecting** (400 people, 2,000 pairs) |
 | 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | |
 | 4. In the shop | A "Realistic" switch in the live mirror on WebGPU devices; the overlay stays the fallback | |
 
@@ -54,3 +54,23 @@ What it shows:
 - **WebAssembly is far too slow**: even the smallest variant takes 40 ms on top of a mirror that is already slower there. The realistic mode is **WebGPU only**; other devices keep the overlay.
 - **Resolution is the honest limit**: the person crop is 192×256, upscaled for display. It will look softer than paid services.
 - Not yet measured: phones (needs an HTTPS page on the phone), and CatVTON's speed on Kaggle's free GPUs (needs a Kaggle account).
+
+## Step 2: the training data
+
+Everything goes to `~/.cache/clothseeker/live-render/data` (or `LIVE_RENDER_DATA`), never the repo. Every step resumes where it stopped.
+
+| Step | Script | What it makes | Time |
+|---|---|---|---|
+| People | `data/people.ts <count> [max-new]` | AI-generated people (FLUX.2 klein on Cloudflare's free allowance), 768×1024, as a webcam sees them: facing it, in their own everyday clothes, at home, in varied light and framings (head to feet, to the knees, to the hips, to the chest). **Nobody real.** Their prompts are kept in `people.json`. | ~8 s each |
+| Pairs | `pairsFor` in `data/store.ts` | Each person tries 5 garments made for them (dresses for women; shirts and panjabis for men), spread evenly over the catalogue | |
+| Inputs | `data/inputs.ts [limit]` | The live mirror's frame for each pair, drawn by **the shop's own mirror code** in Chrome (`data/mirror-page.ts`, bundled with esbuild; `lib/vision/mirror/frame.ts`), plus where the garment was drawn (`.cover.png`). A still photo is shown for 8 frames, so smoothing and fitting settle. | ~3 s each |
+| Targets | `data/targets.ts [limit]` | The teacher's photo for each pair: the shop's own local try-on (`LocalTryOn`: CatVTON with the worker's body mask and crop), the garment cut out as the worker does | ~51 s each |
+| Progress | `data/progress.ts [count]` | How many people, pairs, inputs and targets are done | |
+
+**Unattended:** `caffeinate -i zsh ml/live-render/data/collect.sh [people=400] [per-day=120]`. Once a day it adds up to `per-day` people, then renders inputs and teacher photos in chunks until every pair is done. The Cloudflare allowance is **shared with the shop's own AI features** (motifs, sketches), so keep the daily share small. The teacher takes most of the 8 GB Mac's memory: don't run the local worker's try-on or the local planner at the same time.
+
+400 people make 2,000 pairs: about 28 hours of the teacher, plus 4 days for the people at 120 a day.
+
+**Checked on the pilot** (6 people, 30 pairs, 2026-11-28): every input was placed (no "no body"), and the teacher's photos line up with the inputs (same person, pose and room). The mirror's shirt sits bulky and flat; the teacher's follows the body, with folds and the room's light. That difference is what LiveRender learns.
+
+**Licence:** the teacher (CatVTON) weights are non-commercial, so the trained LiveRender is too: fine for this academic prototype, not for a commercial launch.

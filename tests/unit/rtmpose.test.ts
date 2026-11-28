@@ -160,6 +160,14 @@ describe("tracking the person between frames", () => {
     expect(back.width).toBeLessThan(moved.width * 0.8);
   });
 
+  it("starts afresh when reset (another photo of the same size)", () => {
+    const tracker = new BodyTracker();
+    tracker.next(640, 520, { x: 100, y: 20, width: 200, height: 480 });
+    tracker.found(standing);
+    tracker.reset();
+    expect(tracker.next(640, 520, null)).toEqual(cropFor({ x: 0, y: 0, width: 640, height: 520 }));
+  });
+
   it("starts afresh in a frame of another size, with the whole frame when nothing is known", () => {
     const tracker = new BodyTracker();
     tracker.next(640, 520, { x: 100, y: 20, width: 200, height: 480 });

@@ -125,6 +125,11 @@ export class VisionEngine {
     return new VisionEngine(ort, backend, sessions);
   }
 
+  /** Forgets where the person was (the next frame is another photo, not the camera's next frame). */
+  resetTracking(): void {
+    this.tracker.reset();
+  }
+
   async analyse(frame: CanvasImageSource, width: number, height: number, request: VisionRequest): Promise<VisionResult> {
     const result: VisionResult = { width, height, pose: null, faces: null, brightness: null, mask: null, parts: null, ms: {} };
     const timed = async <T>(id: VisionModelId, work: () => Promise<T>): Promise<T> => {

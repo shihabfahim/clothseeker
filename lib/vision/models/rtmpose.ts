@@ -164,6 +164,11 @@ export class BodyTracker {
     return wanted;
   }
 
+  /** Forgets the person: the next frame is looked at afresh (another photo of the same size). */
+  reset(): void {
+    this.size = "";
+  }
+
   /** The pose found in this frame's crop. */
   found(pose: Pose): void {
     this.pose = poseBox(pose);

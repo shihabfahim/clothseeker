@@ -52,6 +52,7 @@ Status: **all three steps are done**:
 |---|---|
 | `lib/vision/models/geometry.ts` | Letterboxing frames into the models' square inputs and mapping points back |
 | `lib/vision/models/movenet.ts`, `rtmpose.ts`, `yunet.ts`, `segment.ts`, `parts.ts` | Each model's input layout and output decoding (pure, unit-tested); `rtmpose.ts` also finds the person's crop (`cropFor`, `poseBox`, `maskBox`) |
+| `lib/vision/mirror/frame.ts` | `MirrorFrame`: one live-mirror frame drawn (clean, fit, relight, arms, head and hair in front), with what carries over between frames. Used by the live mirror and by LiveRender's training data ([ml/live-render](../../ml/live-render/README.md)) |
 | `lib/vision/mirror/smooth.ts` | One Euro filter for keypoints (`bodySmoother`: the mirror's settings, in shoulder widths) |
 | `lib/vision/runtime/engine.ts` | Loads the models and runs them on a frame (OffscreenCanvas → tensors → decoded results) |
 | `lib/vision/runtime/vision.worker.ts`, `protocol.ts`, `client.ts` | The worker thread and the page's handle on it; frames go in as transferred `ImageBitmap`s |

@@ -8,12 +8,7 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import type { VisionClient } from "@/lib/vision/runtime/client";
 import type { VisionResult } from "@/lib/vision/runtime/engine";
-import type { PersonLayer } from "@/lib/vision/mirror/draw";
-import type { BodyAnchors } from "@/lib/vision/mirror/mirror";
 import type { MirrorGarment, PartsReader } from "@/lib/vision/mirror/garment-source";
-import type { Pose } from "@/lib/vision/models/movenet";
-import type { BodyParts } from "@/lib/vision/models/parts";
-import type { PersonMask } from "@/lib/vision/models/segment";
 
 // Live mirror: the camera, shown like a mirror, with the garment drawn on the customer as they move.
 // Everything runs on this device: the body and outline models run in a worker in this tab, the garment
@@ -87,7 +82,7 @@ export function LiveMirror({
       return;
     }
     streamRef.current = stream;
-    const [{ VisionClient }, { PersonLayer: Layer }, mirror] = await Promise.all([import("@/lib/vision/runtime/client"), import("@/lib/vision/mirror/draw"), import("@/lib/vision/mirror/mirror")]);
+    const { VisionClient } = await import("@/lib/vision/runtime/client");
     const vision = new VisionClient(["body", "mask", "matte", "parts"]);
     visionRef.current = vision;
     const readParts: PartsReader = async (picture: HTMLCanvasElement) => {
@@ -109,26 +104,12 @@ export function LiveMirror({
     await video.play();
     setPhase({ kind: "running" });
     runningRef.current = true;
-    void loop(video, vision, garment, new Layer(), mirror);
+    void loop(video, vision, garment);
   }
 
-  async function loop(video: HTMLVideoElement, vision: VisionClient, garment: MirrorGarment, layer: PersonLayer, mirror: typeof import("@/lib/vision/mirror/mirror")) {
-    const { bodySmoother } = await import("@/lib/vision/mirror/smooth");
-    const { GarmentCompositor, FrameCleaner } = await import("@/lib/vision/mirror/draw");
-    const { ClothSway, WidthSmoother } = await import("@/lib/vision/mirror/cloth");
-    const { maskAtSmooth } = await import("@/lib/vision/models/segment");
-    const smoother = bodySmoother();
-    const compositor = new GarmentCompositor();
-    const cleaner = new FrameCleaner();
-    const sway = new ClothSway();
-    const widthSmoother = new WidthSmoother();
-    let mask: PersonMask | null = null;
-    /** Where the body was (unsmoothed) when hair was last read, and the latest body. */
-    let partsCentre: { x: number; y: number } | null = null;
-    let lastCentre: { x: number; y: number } | null = null;
-    let lastBody: BodyAnchors | null = null;
-    /** Where the body was in the frame the person mask was made from. */
-    let maskCentre: { x: number; y: number } | null = null;
+  async function loop(video: HTMLVideoElement, vision: VisionClient, garment: MirrorGarment) {
+    const { MirrorFrame } = await import("@/lib/vision/mirror/frame");
+    const mirror = new MirrorFrame(garment);
     let tick = 0;
     let lastHint: string | null = "";
     while (runningRef.current) {
@@ -144,66 +125,15 @@ export function LiveMirror({
       const bitmap = await createImageBitmap(video);
       const frame = await createImageBitmap(bitmap);
       // Hair is read around where the person was last seen (the region needs the pose from before).
-      const partsAt: BodyParts["region"] | undefined = tick % PARTS_EVERY === 1 && lastBody ? mirror.partsRegion(lastBody, bitmap.width, bitmap.height) : undefined;
+      const partsAt = tick % PARTS_EVERY === 1 ? (mirror.partsRegion(bitmap.width, bitmap.height) ?? undefined) : undefined;
       const result: VisionResult | null = await vision.analyse(bitmap, { pose: true, mask: tick % MASK_EVERY === 0, parts: partsAt }).catch(() => null);
       tick += 1;
       if (!result) {
         frame.close();
         break;
       }
-      if (result.mask) {
-        layer.setMask(result.mask);
-        mask = result.mask;
-        maskCentre = null;
-      }
-      if (partsAt) {
-        layer.setParts(result.parts);
-        partsCentre = lastCentre;
-      }
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.drawImage(frame, 0, 0, width, height);
-      const pose: Pose | null = result.pose ? smoother.next(result.pose, clock()) : null;
-      const body: BodyAnchors | null = pose ? mirror.bodyAnchors(pose) : null;
+      const { pose, body } = mirror.draw(context, frame, width, height, result, partsAt !== undefined, clock());
       centreRef.current = body ? (body.leftShoulder.x + body.rightShoulder.x + body.leftHip.x + body.rightHip.x) / 4 : null;
-      if (pose && body) {
-        const span = Math.hypot(body.leftShoulder.x - body.rightShoulder.x, body.leftShoulder.y - body.rightShoulder.y);
-        // Measured on the unsmoothed pose: the mask is exactly where the person was in its own frame.
-        const raw = result.pose ?? pose;
-        const centre = { x: (raw.leftShoulder.x + raw.rightShoulder.x + raw.leftHip.x + raw.rightHip.x) / 4, y: (raw.leftShoulder.y + raw.rightShoulder.y + raw.leftHip.y + raw.rightHip.y) / 4 };
-        maskCentre ??= centre;
-        lastCentre = centre;
-        lastBody = body;
-        // The outline model runs on every other frame: in between, its mask is moved along with the body.
-        const seenMask = mask;
-        const shift = { x: centre.x - maskCentre.x, y: centre.y - maskCentre.y };
-        const person = seenMask ? (x: number, y: number) => maskAtSmooth(seenMask, x - shift.x, y - shift.y) : null;
-        // Fitted to the person's outline (when the outline model has run), the hem swinging behind the hips.
-        const outline = person ? mirror.measureOutline(garment.fit, body, person) : null;
-        const drape = {
-          widths: outline ? widthSmoother.next(mirror.fitToOutline(garment.fit, body, outline)) : null,
-          sway: sway.next({ x: (body.leftHip.x + body.rightHip.x) / 2, y: (body.leftHip.y + body.rightHip.y) / 2 }, span, clock()),
-        };
-        // Their own clothes where the garment won't cover them become skin or backdrop.
-        const clean = cleaner.run(frame, width, height, body, person);
-        if (clean !== frame) context.drawImage(clean, 0, 0, width, height);
-        // The body, then each sleeve bent along its arm; then the arms the garment doesn't cover, in front.
-        const pieces = [
-          { image: garment.body, triangles: mirror.garmentMesh(garment.fit, body, undefined, undefined, drape) },
-          ...garment.sleeves.map((s) => ({ image: s.image, triangles: mirror.sleeveMesh(garment.fit, s.fit, body, undefined, undefined, drape) })),
-        ];
-        compositor.draw(context, frame, width, height, pieces, span);
-        const sleeveOn = (side: "left" | "right") => garment.sleeves.find((s) => s.fit.side === side)?.fit ?? null;
-        const arms = (["left", "right"] as const).map((side) => mirror.exposedArm(garment.fit, body, side, sleeveOn(side)));
-        // About an arm's width: wider would redraw the person's own clothes beside the arm. The head too,
-        // so a collar never covers the chin.
-        const hairShift = partsCentre ? { x: centre.x - partsCentre.x, y: centre.y - partsCentre.y } : { x: 0, y: 0 };
-        layer.drawInFront(context, clean, width, height, arms, span * mirror.ARM_WIDTH, shift, mirror.headInFront(body), hairShift);
-      } else {
-        sway.reset();
-        widthSmoother.reset();
-      }
       frame.close();
       const nextHint = body ? null : pose && pose.leftShoulder.score > 0.3 && pose.leftShoulder.x <= pose.rightShoulder.x ? "Turn to face the camera." : "Step back until your shoulders and hips are in view.";
       if (nextHint !== lastHint) {
