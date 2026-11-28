@@ -155,18 +155,7 @@ The scores of different models aren't strictly comparable; the pictures were: Li
   - `tests/unit/mirror.test.ts` and `mirror-fit.test.ts`: the fitting.
   - `tests/unit/mirror-drape.test.ts`: the outline fit, turning, legs, the swing, gravity, and hiding the person's own clothes (with the neck's colour under it).
   - `tests/unit/tryon-parts.test.ts`: the body-parts model's input, decoding and masks.
-  - `tests/e2e/live-mirror.spec.ts` (`@supabase`): Chromium's fake camera plays `tests/fixtures/mirror-woman.mjpeg` (an AI-generated person). It checks that the body is found, a photo is taken and handed to the try-on, nothing goes to another site, and "Make it real" works only after consent.
-
-### Make it real
-
-The mirror is instant but 2D. **Make it real** (beside "Take photo", when the mirror is opened from a product page or the design screen) turns the customer's current pose into the realistic AI try-on, in a panel inside the mirror, without leaving it:
-
-1. Signed-out visitors are sent to sign in. The first time, the panel shows the try-on consent points (`TRYON_CONSENT_POINTS`) and nothing is captured until the customer ticks "I agree".
-2. The current camera frame is cropped to a 3:4 portrait around the person and checked on the device (`photoProblemOnDevice`); a problem is shown with its reason and nothing is uploaded.
-3. The photo is downscaled and uploaded with consent (`uploadTryOnPhotoAction`), then the usual try-on job starts (`startTryOnAction`, same 5-a-day limit and cache) and is polled every 2 s.
-4. The result appears in the panel, with how many try-ons are left today. "Back to live" returns to the mirror.
-
-It's a delay of about 25–60 s with the free IDM-VTON Spaces (instant with the fake provider), not live video. The photo is an ordinary try-on photo: private, deleted after 24 h unless saved.
+  - `tests/e2e/live-mirror.spec.ts` (`@supabase`): Chromium's fake camera plays `tests/fixtures/mirror-woman.mjpeg` (an AI-generated person). It checks that the body is found, a photo is taken and handed to the try-on, and nothing goes to another site.
 
 ### Limits
 
@@ -177,7 +166,7 @@ It's a delay of about 25–60 s with the free IDM-VTON Spaces (instant with the 
   - Garments photographed from the side (the Off-Shoulder Evening Dress's catalogue photo is a three-quarter view) can't sit square on a person facing the camera.
   - Some catalogue photos leave a small gap at one shoulder that shows close to the camera (the Linen Casual Shirt).
   - Strongly sloped shoulders can leave a slight corner where the shoulder meets the sleeve.
-  - The realistic photo is "Make it real" (the AI try-on). Photo-real live video would need a generative real-time model (e.g. Decart's Lucy VTON, paid per second).
+  - For a realistic photo, the customer uses "Take photo" → "Use for the realistic try-on" (the AI try-on). Photo-real live video would need a generative real-time model (e.g. Decart's Lucy VTON, paid per second). ("Make it real", a button that sent the current pose straight to the AI try-on inside the mirror, was removed on 2026-11-28.)
 - **Checked framings (2026-11-01):** close-up (head to chest, hips out of view) and mid-shot (head to thighs) of an AI-generated man in the Linen Casual Shirt, Oxford Shirt and Embroidered Eid Panjabi, and the full-length test woman (in a T-shirt and leggings) in eight dresses, standing and stepping side to side.
 - **Cut-out quality:** pale or brightly lit garments can lose pieces in the colour-based cut-out. The Smocked Cotton Dress is the clear case: its mint is almost colourless (Lab chroma 7.6, lightness 84, against an 86 grey backdrop), and its missed highlights match the backdrop exactly, so no colour rule can recover them. The body-parts model now fills them (`withClothes`); a garment it doesn't see as clothes (a flat-lay photo with no mannequin) still needs a catalogue photo on a darker backdrop.
 - **The camera needs a secure page:** `localhost` works; a phone on the local network needs HTTPS.
