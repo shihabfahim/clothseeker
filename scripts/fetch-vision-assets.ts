@@ -6,7 +6,7 @@ import { inflateRawSync } from "node:zlib";
 
 import { z } from "zod";
 
-import { modelPath, modelSourceUrl, ORT_FILES, ORT_PATH, ORT_VERSION, VISION_BASE, VISION_MODELS } from "@/lib/vision/runtime/assets";
+import { ALL_VISION_MODELS, modelPath, modelSourceUrl, ORT_FILES, ORT_PATH, ORT_VERSION, VISION_BASE } from "@/lib/vision/runtime/assets";
 
 // Puts the on-device vision files into public/vision/ (git-ignored): the models (from Hugging Face, or
 // from a zip on the maker's own site), checked against their pinned SHA-256, and ONNX Runtime Web's files
@@ -56,10 +56,19 @@ async function main() {
   if (installed.version !== ORT_VERSION) {
     throw new Error(`onnxruntime-web ${installed.version} is installed, but lib/vision/runtime/assets.ts expects ${ORT_VERSION}`);
   }
+  // The runtime files the WebGPU and WebAssembly builds load must all be served, or WebGPU quietly fails
+  // to start and every model runs on WebAssembly (as happened with 1.30, which switched to "asyncify").
+  const served = new Set<string>(ORT_FILES);
+  for (const build of ["ort.webgpu.min.mjs", "ort.webgpu.bundle.min.mjs", "ort.wasm.min.mjs", "ort.wasm.bundle.min.mjs"]) {
+    const code = await readFile(path.join(process.cwd(), "node_modules", "onnxruntime-web", "dist", build), "utf8");
+    for (const name of new Set(code.match(/ort-wasm-simd-threaded[.a-z]*\.mjs/g) ?? [])) {
+      if (!served.has(name) || !served.has(name.replace(/\.mjs$/, ".wasm"))) throw new Error(`${build} loads ${name}: add it and its .wasm to ORT_FILES in lib/vision/runtime/assets.ts`);
+    }
+  }
 
   // Start clean, so files of older versions or models don't linger.
   const root = path.join(PUBLIC, VISION_BASE);
-  const wanted = new Set([...ORT_FILES.map((f) => path.join(PUBLIC, ORT_PATH, f)), ...Object.values(VISION_MODELS).map((m) => path.join(PUBLIC, modelPath(m)))]);
+  const wanted = new Set([...ORT_FILES.map((f) => path.join(PUBLIC, ORT_PATH, f)), ...ALL_VISION_MODELS.map((m) => path.join(PUBLIC, modelPath(m)))]);
   if (existsSync(root)) {
     const all = (await readdir(root, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
     for (const file of all) if (!wanted.has(file)) await rm(file);
@@ -75,9 +84,17 @@ async function main() {
   }
 
   await mkdir(path.join(PUBLIC, VISION_BASE, "models"), { recursive: true });
-  for (const model of Object.values(VISION_MODELS)) {
+  for (const model of ALL_VISION_MODELS) {
     const to = path.join(PUBLIC, modelPath(model));
     if (existsSync(to) && sha256(await readFile(to)) === model.sha256) continue;
+    if (model.local) {
+      // Our own model, kept in the repo: copied, and still checked.
+      const data = await readFile(path.join(process.cwd(), model.file));
+      if (sha256(data) !== model.sha256) throw new Error(`${model.file} doesn't match its SHA-256 in lib/vision/runtime/assets.ts`);
+      await writeFile(to, data);
+      log({ copied: model.id, bytes: data.length });
+      continue;
+    }
     const response = await fetch(modelSourceUrl(model));
     if (!response.ok) throw new Error(`Downloading ${model.repo}/${model.file} failed: HTTP ${response.status}`);
     const download = Buffer.from(await response.arrayBuffer());

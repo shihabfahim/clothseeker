@@ -56,7 +56,7 @@ def username() -> str:
 def joined_script(data: str, out: str, train_args: list[str]) -> str:
     """model.py and train.py as one file (Kaggle scripts are single files), set to run with these arguments."""
     model = (HERE / "model.py").read_text()
-    train = (HERE / "train.py").read_text().replace("from model import IN_CHANNELS, HalfPrecision, LiveRender, parameter_count\n", "")
+    train = (HERE / "train.py").read_text().replace("from model import IN_CHANNELS, LiveRender, parameter_count\n", "")
     settings = f"ARGS_DATA = {data!r}\nARGS_OUT = {out!r}\nARGS_TRAIN = {train_args!r}\n"
     # The header runs first; `from __future__`-free files, so plain joining is safe.
     return settings + HEADER + "\n# ---- model.py ----\n" + model + "\n# ---- train.py ----\n" + train

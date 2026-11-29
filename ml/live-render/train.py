@@ -6,7 +6,8 @@ held out (by id), so the reported numbers are on people the model never saw. Wri
   live-render.pt         the best weights so far (by held-out loss)
   samples-<step>.png     held-out examples: mirror frame | LiveRender | teacher
   log.jsonl              losses
-and with --export, the browser's model: live-render.onnx (float16 inside, float32 in and out).
+and with --export, the browser's model: live-render.onnx (float32: float16 needs the GPU's optional
+"shader-f16" feature, which many devices lack, and saved only ~4 ms a frame).
 
   python ml/live-render/train.py --data <data-dir> --out <dir> [--steps 20000] [--perceptual 0.1] [--export]
 """
@@ -25,7 +26,7 @@ import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
-from model import IN_CHANNELS, HalfPrecision, LiveRender, parameter_count
+from model import IN_CHANNELS, LiveRender, parameter_count
 
 MODEL_W, MODEL_H = 192, 256
 # prepare.py stores crops 1.5x the model's box; the model's own box is the middle two thirds.
@@ -239,7 +240,7 @@ def main() -> None:
 
     if args.export:
         model.load_state_dict(torch.load(args.out / "live-render.pt", map_location=device))
-        export = HalfPrecision(model.cpu().eval()).eval()
+        export = model.cpu().eval()
         dummy = torch.rand(1, IN_CHANNELS, MODEL_H, MODEL_W)
         torch.onnx.export(export, (dummy,), args.out / "live-render.onnx", input_names=["input"], output_names=["output"], opset_version=17, dynamo=False)
         note({"msg": "train.exported", "file": str(args.out / "live-render.onnx"), "bytes": (args.out / "live-render.onnx").stat().st_size})

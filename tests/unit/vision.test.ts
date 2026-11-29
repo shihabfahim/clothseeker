@@ -191,8 +191,13 @@ describe("assets and messages", () => {
   it("only accepts well-formed worker messages", () => {
     expect(isToWorker({ type: "init", models: ["pose"] })).toBe(true);
     expect(isToWorker({ type: "analyse", id: 1, frame: "not a bitmap", request: {} })).toBe(false);
-    expect(isFromWorker({ type: "ready", backend: "webgpu" })).toBe(true);
-    expect(isFromWorker({ type: "ready", backend: "cuda" })).toBe(false);
+    expect(isFromWorker({ type: "ready", backend: "webgpu", canRender: false })).toBe(true);
+    expect(isFromWorker({ type: "ready", backend: "webgpu" })).toBe(false);
+    expect(isFromWorker({ type: "ready", backend: "cuda", canRender: true })).toBe(false);
+    // LiveRender: bitmaps in, its answer (float32) back.
+    expect(isToWorker({ type: "render", id: 2, frame: "x", cover: "x", previous: "x" })).toBe(false);
+    expect(isFromWorker({ type: "rendered", id: 2, output: new Float32Array(4) })).toBe(true);
+    expect(isFromWorker({ type: "rendered", id: 2, output: [0, 1] })).toBe(false);
     expect(isFromWorker({ type: "error", id: 3, message: "x" })).toBe(true);
     expect(isFromWorker("ready")).toBe(false);
   });

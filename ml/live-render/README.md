@@ -13,7 +13,7 @@ This folder is **training code, never deployed**. Model files are generated outs
 | 1. Speed test | Untrained variants timed in Chrome on WebGPU and WebAssembly, next to the mirror's own models | **Done 2026-11-28: go, WebGPU only** |
 | 2. Dataset | AI-generated people × our garments × poses: the mirror's frame (input) and CatVTON's photo (target) | **Tools done 2026-11-28; collecting** (400 people, 2,000 pairs) |
 | 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | **Tools done and checked 2026-11-28; first real run when ~600 pairs are ready** |
-| 4. In the shop | A "Realistic" switch in the live mirror on WebGPU devices; the overlay stays the fallback | |
+| 4. In the shop | A "Realistic" switch in the live mirror on WebGPU devices; the overlay stays the fallback | **Built and checked 2026-11-29; switched on when a trained model beats the plain mirror** |
 
 ## Setup
 
@@ -80,7 +80,7 @@ Everything goes to `~/.cache/clothseeker/live-render/data` (or `LIVE_RENDER_DATA
 | Script | What it does |
 |---|---|
 | `prepare.py [data-dir]` | Crops every finished pair around the garment: the mirror's coverage grown a fifth of its width for each arm, in the model's 3:4 shape, stored at 1.5× (288×384) so training can vary scale and position. `crops/<pair>.npz`, about 220 KB a pair (2,000 pairs ≈ 440 MB). The live mirror will crop the same way from its own coverage (`crop_box`). |
-| `train.py --data … --out …` | Trains on NVIDIA (CUDA), Apple (MPS) or the CPU. Holds out every tenth person (by a hash of the id), so the numbers are on people it never saw; `l1_mirror` is how far today's mirror is from the teacher, the number to beat. Saves the best weights, held-out samples (mirror \| LiveRender \| teacher) and a log, and with `--export` the browser's model (`live-render.onnx`, float16 inside). |
+| `train.py --data … --out …` | Trains on NVIDIA (CUDA), Apple (MPS) or the CPU. Holds out every tenth person (by a hash of the id), so the numbers are on people it never saw; `l1_mirror` is how far today's mirror is from the teacher, the number to beat. Saves the best weights, held-out samples (mirror \| LiveRender \| teacher) and a log, and with `--export` the browser's model (`live-render.onnx`, float32: float16 needs the GPU's optional shader-f16 feature, which many devices lack). |
 | `kaggle_train.py [--steps] [--perceptual] [--dry-run]` | Uploads the crops as a **private** Kaggle dataset, runs `train.py` as a private script on a free T4 GPU, waits and downloads the results to `~/.cache/clothseeker/live-render/runs/<time>/`. Needs `~/.kaggle/kaggle.json` (kaggle.com → Settings → API → Create New Token; never in the repo). `--dry-run` runs the same joined script here for 20 steps first. |
 
 **How it learns:**
@@ -91,3 +91,16 @@ Everything goes to `~/.cache/clothseeker/live-render/data` (or `LIVE_RENDER_DATA
 - AdamW, learning rate 2e-3 with warm-up and cosine decay, gradient clipping.
 
 **Checked 2026-11-28 on the 3 pairs then finished:** on the M1 GPU the network learns them (L1 0.063 → 0.034 in 600 steps, about a minute: memorising, not yet generalising). The perceptual loss and the export work. The joined Kaggle script runs in a dry run. The exported model runs in 17.4 ms on WebGPU in Chrome, as the speed test predicted.
+
+**Training on this Mac instead of Kaggle:** `zsh ml/live-render/train_local.sh [min-pairs=600] [steps=6000]` waits until enough teacher photos exist, then prepares and trains on the Mac's GPU (sharing it with the data collector meanwhile).
+
+## Step 4: in the shop
+
+The live mirror's **Realistic (beta)** mode runs LiveRender on every frame (see [docs/developers/live-try-on.md](../../docs/developers/live-try-on.md#realistic-liverender-beta)). It is built and checked end to end, but stays hidden until a trained model is shipped:
+
+1. Train (step 3) and look at the held-out samples: LiveRender must beat `l1_mirror` clearly **and** look better.
+2. Copy the run's `live-render.onnx` to `ml/live-render/model/live-render.onnx` (our own model is kept in the repo, about 5 MB).
+3. Set `LIVE_RENDER_MODEL` in `lib/vision/runtime/assets.ts`: `id: "render"`, `file` that path, `local: true`, its `sha256` and `bytes`, licence `CC BY-NC-SA 4.0 (distilled from CatVTON)`. `pnpm vision:fetch` copies it into `public/vision/models` and checks it.
+4. Run `tests/e2e/live-mirror.spec.ts` (its Realistic test runs once a model is set).
+
+**Checked 2026-11-29** with an untrained export: the button appears on WebGPU, the model runs in the vision worker on every frame, its answer lands on the garment, and no errors occur. Doing so found that WebGPU had never started in the shop (wrong runtime files, now fixed). float16 exports fail where the GPU lacks shader-f16, so exports are float32.

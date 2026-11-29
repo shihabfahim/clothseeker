@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, X } from "lucide-react";
+import { Camera, Sparkles, X } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -47,6 +47,10 @@ export function LiveMirror({
   const runningRef = useRef(false);
   /** Where the person is (camera pixels), to crop a portrait photo around them. */
   const centreRef = useRef<number | null>(null);
+  /** "Realistic": LiveRender repaints the garment so it looks worn (only offered when it loaded: WebGPU). */
+  const realisticRef = useRef(false);
+  const [canRealistic, setCanRealistic] = useState(false);
+  const [realistic, setRealistic] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "intro" });
   const [hint, setHint] = useState<string | null>(null);
   const [capture, setCapture] = useState<Capture | null>(null);
@@ -83,7 +87,7 @@ export function LiveMirror({
     }
     streamRef.current = stream;
     const { VisionClient } = await import("@/lib/vision/runtime/client");
-    const vision = new VisionClient(["body", "mask", "matte", "parts"]);
+    const vision = new VisionClient(["body", "mask", "matte", "parts", "render"]);
     visionRef.current = vision;
     const readParts: PartsReader = async (picture: HTMLCanvasElement) => {
       const bitmap = await createImageBitmap(picture);
@@ -110,6 +114,9 @@ export function LiveMirror({
   async function loop(video: HTMLVideoElement, vision: VisionClient, garment: MirrorGarment) {
     const { MirrorFrame } = await import("@/lib/vision/mirror/frame");
     const mirror = new MirrorFrame(garment);
+    const { LiveRenderer } = await import("@/lib/vision/mirror/live-render-draw");
+    const renderer = new LiveRenderer((f, c, p) => vision.render(f, c, p));
+    setCanRealistic(vision.canRender);
     let tick = 0;
     let lastHint: string | null = "";
     while (runningRef.current) {
@@ -133,6 +140,9 @@ export function LiveMirror({
         break;
       }
       const { pose, body } = mirror.draw(context, frame, width, height, result, partsAt !== undefined, clock());
+      // Realistic: the garment repainted so it looks worn. If it fails, the frame stays as drawn.
+      if (body && realisticRef.current) await renderer.apply(context, mirror.coverage).catch(() => renderer.reset());
+      else renderer.reset();
       centreRef.current = body ? (body.leftShoulder.x + body.rightShoulder.x + body.leftHip.x + body.rightHip.x) / 4 : null;
       frame.close();
       const nextHint = body ? null : pose && pose.leftShoulder.score > 0.3 && pose.leftShoulder.x <= pose.rightShoulder.x ? "Turn to face the camera." : "Step back until your shoulders and hips are in view.";
@@ -215,6 +225,19 @@ export function LiveMirror({
 
       {phase.kind === "running" && (
         <div className="flex flex-wrap items-center justify-center gap-3 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+16px)]">
+          {canRealistic && (
+            <Button
+              variant={realistic ? "default" : "secondary"}
+              aria-pressed={realistic}
+              onClick={() => {
+                realisticRef.current = !realisticRef.current;
+                setRealistic(realisticRef.current);
+              }}
+            >
+              <Sparkles className="size-4" />
+              Realistic (beta)
+            </Button>
+          )}
           <Button onClick={() => void takePhoto()}>
             Take photo
           </Button>

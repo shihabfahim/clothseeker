@@ -1,10 +1,11 @@
 import type * as Ort from "onnxruntime-web";
 
-import { modelPath, ORT_PATH, VISION_MODELS, type VisionModelId } from "./assets";
+import { LIVE_RENDER_MODEL, modelPath, ORT_PATH, VISION_MODELS, type EngineModelId, type VisionModelId } from "./assets";
 import { fitRect, fitSquare, type FitBox } from "../models/geometry";
 import { decodeMovenet, MOVENET_SIZE, movenetInput, type Pose } from "../models/movenet";
 import { decodeParts, PARTS_INPUT, PARTS_OUTPUT, PARTS_SIZE, partsInput, type BodyParts } from "../models/parts";
 import { BodyTracker, decodeRtmpose, maskBox, RTMPOSE_HEIGHT, RTMPOSE_WIDTH, rtmposeInput } from "../models/rtmpose";
+import { liveRenderInput, RENDER_H, RENDER_W } from "../mirror/live-render";
 import { meanBrightness } from "../photo/photo-check";
 import { matteInput, matteSize, SELFIE_SIZE, selfieInput, type PersonMask } from "../models/segment";
 import { decodeYunet, YUNET_SIZE, yunetInput, type Face } from "../models/yunet";
@@ -77,20 +78,29 @@ export class VisionEngine {
   /** Where the body model looks next. */
   private readonly tracker = new BodyTracker();
 
+  private renderCanvas: OffscreenCanvasRenderingContext2D | null = null;
+
   private constructor(
     private readonly ort: OrtModule,
     readonly backend: VisionBackend,
     private readonly sessions: Partial<Record<VisionModelId, Ort.InferenceSession>>,
+    /** LiveRender (lib/vision/mirror/live-render.ts), when it was asked for and this browser has WebGPU. */
+    private readonly renderSession: Ort.InferenceSession | null = null,
   ) {}
 
+  /** Whether LiveRender ("Realistic" in the live mirror) can run here. */
+  get canRender(): boolean {
+    return this.renderSession !== null;
+  }
+
   /** Loads the requested models: WebGPU first when available, falling back to WebAssembly per model. */
-  static async create(models: readonly VisionModelId[], wasmOnly = false): Promise<VisionEngine> {
+  static async create(models: readonly EngineModelId[], wasmOnly = false): Promise<VisionEngine> {
     const gpu = !wasmOnly && (await gpuAdapter());
     const ort = await loadOrt(gpu);
     const backend: VisionBackend = gpu ? "webgpu" : "wasm";
     const sessions: Partial<Record<VisionModelId, Ort.InferenceSession>> = {};
     for (const id of models) {
-      if (id === "parts" || id === "matte") continue;
+      if (id === "parts" || id === "matte" || id === "render") continue;
       try {
         sessions[id] = await ort.InferenceSession.create(modelPath(VISION_MODELS[id]), {
           executionProviders: gpu ? ["webgpu", "wasm"] : ["wasm"],
@@ -122,7 +132,32 @@ export class VisionEngine {
         // Left out: the selfie model's outline.
       }
     }
-    return new VisionEngine(ort, backend, sessions);
+    // LiveRender: our own model, only with a GPU (far too slow without one), and optional like the two above.
+    let render: Ort.InferenceSession | null = null;
+    if (gpu && LIVE_RENDER_MODEL && models.includes("render")) {
+      render = await ort.InferenceSession.create(modelPath(LIVE_RENDER_MODEL), { executionProviders: ["webgpu"], graphOptimizationLevel: "all" }).catch(() => null);
+    }
+    return new VisionEngine(ort, backend, sessions, render);
+  }
+
+  /**
+   * Runs LiveRender on three RENDER_W × RENDER_H pictures (the mirror's frame, the garment's coverage, the
+   * previous answer); returns its answer, [4, 256, 192] planar (RGB and blend mask).
+   */
+  async render(frame: CanvasImageSource, cover: CanvasImageSource, previous: CanvasImageSource): Promise<Float32Array> {
+    const session = this.renderSession;
+    if (!session) throw new Error("LiveRender isn't loaded");
+    this.renderCanvas ??= new OffscreenCanvas(RENDER_W, RENDER_H).getContext("2d", { willReadFrequently: true });
+    const context = this.renderCanvas;
+    if (!context) throw new Error("2D canvas unavailable");
+    const pixels = (source: CanvasImageSource) => {
+      context.clearRect(0, 0, RENDER_W, RENDER_H);
+      context.drawImage(source, 0, 0, RENDER_W, RENDER_H);
+      return context.getImageData(0, 0, RENDER_W, RENDER_H).data;
+    };
+    const input = liveRenderInput(pixels(frame), pixels(cover), pixels(previous));
+    const out = await session.run({ input: new this.ort.Tensor("float32", input, [1, 7, RENDER_H, RENDER_W]) });
+    return floats(out.output);
   }
 
   /** Forgets where the person was (the next frame is another photo, not the camera's next frame). */
@@ -211,6 +246,7 @@ export class VisionEngine {
 
   async dispose(): Promise<void> {
     for (const session of Object.values(this.sessions)) await session.release();
+    await this.renderSession?.release();
   }
 }
 

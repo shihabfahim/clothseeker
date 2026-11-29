@@ -40,6 +40,8 @@ Status: **all three steps are done**:
 ## Runtime
 
 - **ONNX Runtime Web 1.30.0** (MIT), pinned exactly. It uses **WebGPU** when the browser offers an adapter, and otherwise **WebAssembly** (SIMD, single-threaded, because the site isn't cross-origin isolated). If WebGPU can't load a model, the engine falls back to WebAssembly for all models.
+  - **Until 2026-11-29 WebGPU never actually started:** since 1.30 the WebGPU build loads the runtime's "asyncify" files, but we served the older "jsep" ones, so every model fell back to WebAssembly (and MODNet, WebGPU-only, never loaded). `ORT_FILES` now serves the asyncify pair, and `pnpm vision:fetch` fails if a bundle names a runtime file we don't serve.
+  - The first frame on WebGPU compiles its shaders, so it can take noticeably longer than later ones (seconds normally; over a minute on a machine busy with the local try-on).
 - **Files.** `pnpm vision:fetch` (`scripts/fetch-vision-assets.ts`) puts everything into `public/vision/` (git-ignored). It runs automatically before `pnpm dev` and `pnpm build`.
   - The models are downloaded from Hugging Face and checked.
   - The runtime's `.wasm`/`.mjs` files are copied from `node_modules`.
@@ -53,6 +55,7 @@ Status: **all three steps are done**:
 | `lib/vision/models/geometry.ts` | Letterboxing frames into the models' square inputs and mapping points back |
 | `lib/vision/models/movenet.ts`, `rtmpose.ts`, `yunet.ts`, `segment.ts`, `parts.ts` | Each model's input layout and output decoding (pure, unit-tested); `rtmpose.ts` also finds the person's crop (`cropFor`, `poseBox`, `maskBox`) |
 | `lib/vision/mirror/frame.ts` | `MirrorFrame`: one live-mirror frame drawn (clean, fit, relight, arms, head and hair in front), with what carries over between frames. Used by the live mirror and by LiveRender's training data ([ml/live-render](../../ml/live-render/README.md)) |
+| `lib/vision/mirror/live-render.ts`, `live-render-draw.ts` | "Realistic": LiveRender's crop, input and output (pure), and running it on the mirror's frame (browser) |
 | `lib/vision/mirror/smooth.ts` | One Euro filter for keypoints (`bodySmoother`: the mirror's settings, in shoulder widths) |
 | `lib/vision/runtime/engine.ts` | Loads the models and runs them on a frame (OffscreenCanvas → tensors → decoded results) |
 | `lib/vision/runtime/vision.worker.ts`, `protocol.ts`, `client.ts` | The worker thread and the page's handle on it; frames go in as transferred `ImageBitmap`s |
@@ -157,6 +160,16 @@ The scores of different models aren't strictly comparable; the pictures were: Li
   - `tests/unit/mirror-drape.test.ts`: the outline fit, turning, legs, the swing, gravity, and hiding the person's own clothes (with the neck's colour under it).
   - `tests/unit/tryon-parts.test.ts`: the body-parts model's input, decoding and masks.
   - `tests/e2e/live-mirror.spec.ts` (`@supabase`): Chromium's fake camera plays `tests/fixtures/mirror-woman.mjpeg` (an AI-generated person). It checks that the body is found, a photo is taken and handed to the try-on, and nothing goes to another site.
+
+### Realistic (LiveRender, beta)
+
+**Realistic (beta)** (beside "Take photo") repaints the garment every frame so it looks worn rather than pasted on: [LiveRender](../../ml/live-render/README.md), our own small network (1.2M parameters), trained by distillation from the local try-on model. It runs on the device like the other models.
+
+- **Shown only when it can run:** a LiveRender model is shipped (`LIVE_RENDER_MODEL` in `lib/vision/runtime/assets.ts`, null until a trained model beats the plain mirror on held-out people) and the browser has WebGPU. Without WebGPU it would be far too slow.
+- **Each frame** (`LiveRenderer`, `lib/vision/mirror/live-render-draw.ts`; pure part `live-render.ts`): after `MirrorFrame` has drawn the garment, a 192×256 crop around where it was drawn goes to the vision worker. The crop box is cut exactly as the training data was (`renderBox` = `prepare.py`'s `crop_box`). The model gets the frame, the garment's coverage and its own previous answer lined up with this crop (`previousPlacement`; after a big move it starts afresh). Its answer is laid back over the frame through its blend mask, so the face, hands and room stay the camera's own pixels.
+- **float32, not float16:** float16 needs the GPU's optional "shader-f16" feature (missing in many browsers and devices, including headless Chromium) and saved only ~4 ms a frame.
+- **Cost:** about 20 ms a frame on an M1's GPU, on top of the mirror's own models (about 15 frames a second in all). The person is repainted at 192×256 and enlarged, so it looks softer than paid services.
+- **Tests:** `tests/unit/live-render.test.ts` (crop, input, output, previous answer); `tests/e2e/live-mirror.spec.ts` turns it on with the fake camera when a model is shipped (skipped otherwise).
 
 ### Limits
 
