@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 
 import type { TryOnSource } from "@/app/(shop)/_try-on/try-on-panel";
 import { Button } from "@/components/ui/button";
+import { OFFLINE_MESSAGE, OfflineWatch } from "@/lib/ai/offline";
 
 import { getGarmentModelStatusAction, startGarmentModelAction } from "./actions";
 
@@ -51,6 +52,7 @@ export function Garment3dView({ source, signedIn, noun, onSignIn, onClose }: { s
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
+    const offline = new OfflineWatch();
     const tick = async () => {
       if (cancelled) return;
       const response = await getGarmentModelStatusAction(waitingJob).catch(() => null);
@@ -65,6 +67,10 @@ export function Garment3dView({ source, signedIn, noun, onSignIn, onClose }: { s
       }
       if (response.state === "failed") {
         setPhase({ kind: "error", message: response.message });
+        return;
+      }
+      if (offline.update(response)) {
+        setPhase({ kind: "error", message: OFFLINE_MESSAGE });
         return;
       }
       if (Date.now() - startedAt > POLL_GIVE_UP_MS) {

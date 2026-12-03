@@ -225,7 +225,16 @@ export type GeminiOptions = {
   fallbackModels?: readonly string[];
   fetch?: FetchLike;
   temperature?: number;
+  /** How long a model may take while another is left to try (default MODEL_ANSWER_WITHIN_MS). The last model gets the job's whole time. */
+  answerWithinMs?: number;
 };
+
+/**
+ * Free-tier models sometimes take a minute or more to answer what usually takes seconds (measured
+ * 2026-12-01: reading a garment photo took gemini-3.6-flash 57 s, gemini-3.5-flash-lite 3–4 s). Past this,
+ * the next model is asked instead. Design rounds normally answer in 5–12 s.
+ */
+export const MODEL_ANSWER_WITHIN_MS = 20_000;
 
 /**
  * Free-tier models are often briefly overloaded; another model usually answers straight away. So does a
@@ -288,11 +297,15 @@ export class GeminiPlanner implements PlannerProvider {
   private async generate(system: string, parts: unknown[], schema: JsonSchema, temperature: number, signal: AbortSignal): Promise<unknown> {
     const models = [...new Set([this.options.model, ...(this.options.fallbackModels ?? [])])];
     let lastError: unknown = null;
-    for (const model of models) {
+    for (const [index, model] of models.entries()) {
+      const last = index === models.length - 1;
+      // A slow model is given up on while another is left (the job's own timeout still covers everything).
+      const attempt = last ? signal : AbortSignal.any([signal, AbortSignal.timeout(this.options.answerWithinMs ?? MODEL_ANSWER_WITHIN_MS)]);
       try {
-        return await this.generateWith(model, system, parts, schema, temperature, signal);
+        return await this.generateWith(model, system, parts, schema, temperature, attempt);
       } catch (error) {
-        if (!shouldTryNextModel(error, signal)) {
+        const tooSlow = attempt.aborted && !signal.aborted;
+        if (!tooSlow && !shouldTryNextModel(error, signal)) {
           throw error;
         }
         lastError = error;

@@ -43,7 +43,7 @@ You can mix providers, e.g. the Gemini planner with fake images. E2E tests alway
 ### What we learned running them live (2026-10-09)
 
 - **Models get retired.** New Gemini keys can no longer use `gemini-2.5-flash` (HTTP 404). (The default has changed since; see "Models" below.)
-- **Free-tier Gemini is often briefly overloaded** (HTTP 503 "high demand"), sometimes for minutes, on any single model. `GeminiPlanner` therefore tries `GEMINI_FALLBACK_MODELS` in order within the same attempt (on 429/5xx, network errors or 404) before the job-level retry kicks in. A bad request (other 4xx) never falls back.
+- **Free-tier Gemini is often briefly overloaded** (HTTP 503 "high demand"), sometimes for minutes, on any single model. `GeminiPlanner` therefore tries `GEMINI_FALLBACK_MODELS` in order within the same attempt (on 429/5xx, network errors or 404) before the job-level retry kicks in. A bad request (other 4xx) never falls back. A model that hasn't answered within `MODEL_ANSWER_WITHIN_MS` (20 s) is given up on too while another model is left; the last model gets the job's whole time (added 2026-12-01: reading a garment photo took `gemini-3.6-flash` 57 s once, `gemini-3.5-flash-lite` 3–4 s).
 - **FLUX.1 schnell on Workers AI accepts only `prompt` and `steps`.** Sending `seed` gives HTTP 400, so motifs from Cloudflare aren't reproducible from a seed. (FLUX.2 models take a multipart form instead: prompt, width and height.)
 - **Cloudflare's safety filter sometimes rejects harmless prompts** (HTTP 400 "NSFW", e.g. "simple botanical flower icon"). A refused motif costs that option its motif, not the whole round (`ai.motif_skipped` in the logs). So does **Cloudflare's free daily allowance running out** (HTTP 429 with error code 4006, back at 00:00 UTC): rounds keep coming, with colours, patterns and text but no new motif pictures. Short rate limits and outages still retry the job.
 - **The planner decides whether to add decorations.** For "delicate florals" it may choose a floral *pattern* instead.
@@ -115,6 +115,7 @@ Decorations, motifs and text are added only when the customer asks for them (or 
 - **Leases.** A job is finished only with `updateMany` guarded by `id + RUNNING + locked_by + attempts`. A worker that lost its lease (timed out, or recovered elsewhere) can't overwrite the outcome, and its round transaction rolls back.
 - **Timeouts.** Each attempt is limited to `AI_JOB_TIMEOUT_MS` (default 180 s). The `AbortSignal` is passed to providers, and the job is released even if a provider ignores it.
 - **Retries.** `maxAttempts` is 3 (the first try plus 2 retries). Retryable failures (HTTP 408/429/5xx, network, timeout, unreadable or off-schema planner output, unexpected errors) go back to `QUEUED` with backoff of 10 s and then 40 s. Non-retryable failures (other 4xx, a brand logo, a template that is no longer available) fail immediately.
+- **No worker on.** Jobs run only while a worker is on. Each worker records a heartbeat every 10 s on its own timer, also while a long job runs (`worker_heartbeats`, `HEARTBEAT_EVERY_MS` in `lib/ai/queue-status.ts`). The status checks of the AI box, the photo/description start, try-on and the 3D view say whether any worker was seen in the last 30 s (`pendingJob` → `workerOnline`); a waiting screen whose job has sat queued with no worker for 15 s (`OfflineWatch`, `lib/ai/offline.ts`) tells the customer the AI studio is offline instead of polling for up to 12 minutes. The job stays queued and runs when a worker starts.
 - **Stuck jobs.** Each poll requeues `RUNNING` jobs whose lease is older than timeout + 60 s, or fails them once their attempts are used up. Jobs survive the Mac mini restarting.
 - **Failure codes** (`ai_jobs.error_code`) map to customer-safe messages in `lib/ai/errors.ts`. `ai_jobs.error` holds a short internal detail and is never shown.
 - **Logs** contain ids, attempt numbers, durations, counts and codes only. They never contain instructions, prompts, photos or keys.
@@ -175,7 +176,7 @@ Its own entry is **Upload your dress** (`/design/upload`), linked from the site 
 
 ```
 own:    the same DRESS_MATCH job, payload.own = { garmentType ("auto" by default), exact }
-worker: brand-logo check (as above)
+worker: brand-logo check (as above), alongside everything up to the reading (a logo still refuses the job)
         → garmentShot.productShot (optional: an AI product shot of the same garment; null = use the photo)
         → planner.readGarment → parseGarmentReading (lib/own-dress/read.ts; failures = no reading)
         → ownPhotoPicture (lib/garment-photo/template.ts → frameGarmentPhoto: the whole garment cut out

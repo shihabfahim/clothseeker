@@ -261,6 +261,14 @@ describe("LlamaServerProcess", () => {
     expect(spawned[0]?.child.killed).toBe("SIGKILL");
   });
 
+  it("starts one server for requests that arrive together", async () => {
+    const { spawned, spawn } = fakeSpawner();
+    const server = new LlamaServerProcess({ ...serverOptions, spawn, fetch: health(2) });
+    expect(await Promise.all([server.baseUrl(signal), server.baseUrl(signal)])).toEqual(["http://127.0.0.1:4321", "http://127.0.0.1:4321"]);
+    expect(spawned).toHaveLength(1);
+    server.close();
+  });
+
   it("never hands the worker's keys to the model server", async () => {
     process.env.GEMINI_API_KEY = "not-for-the-model";
     const { spawned, spawn } = fakeSpawner();

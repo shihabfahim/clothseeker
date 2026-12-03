@@ -188,6 +188,35 @@ describe("GeminiPlanner", () => {
     expect((await providerError(allBusy.planDesign(request, signal))).retryable).toBe(true);
   });
 
+  it("moves on to the next model when one is too slow, but gives the last model the job's whole time", async () => {
+    const urls: string[] = [];
+    const fetchImpl: FetchLike = async (url, init) => {
+      urls.push(url);
+      if (url.includes("slow-")) {
+        // Answers only after the request is given up on.
+        await new Promise((resolve) => init.signal?.addEventListener("abort", resolve, { once: true }));
+        throw new DOMException("Aborted", "AbortError");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return geminiReply({ variations: [] });
+    };
+    const planner = new GeminiPlanner({ apiKey: "test-key-0123456789abcdef", model: "slow-1", fallbackModels: ["ok-1"], fetch: fetchImpl, answerWithinMs: 10 });
+    expect(await planner.planDesign(request, signal)).toEqual({ variations: [] });
+    expect(urls.map((u) => /models\/([^:]+):/.exec(u)?.[1])).toEqual(["slow-1", "ok-1"]);
+
+    // The last model is not cut off by answerWithinMs (ok-1 takes 30 ms against a 10 ms limit).
+    const lastOnly = new GeminiPlanner({ apiKey: "test-key-0123456789abcdef", model: "ok-1", fetch: fetchImpl, answerWithinMs: 10 });
+    expect(await lastOnly.planDesign(request, signal)).toEqual({ variations: [] });
+
+    // When the job itself runs out of time, no other model is asked.
+    urls.length = 0;
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 5);
+    const timedOut = new GeminiPlanner({ apiKey: "test-key-0123456789abcdef", model: "slow-1", fallbackModels: ["ok-1"], fetch: fetchImpl, answerWithinMs: 1_000 });
+    expect(await providerError(timedOut.planDesign(request, controller.signal))).toMatchObject({ code: "TIMEOUT" });
+    expect(urls).toHaveLength(1);
+  });
+
   it("moves on to the next model when one rambles until its output limit, and caps output and thinking", async () => {
     const urls: string[] = [];
     const bodies: unknown[] = [];

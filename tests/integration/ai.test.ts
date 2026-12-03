@@ -116,7 +116,7 @@ describe("creating AI design rounds", () => {
     const design = await db.design.findUniqueOrThrow({ where: { id: queued.designId } });
     expect(design.status).toBe("DRAFT");
     expect(await listDesigns(db, storage, customer)).toHaveLength(0);
-    expect(await getJobStatus(db, storage, customer, queued.jobId)).toEqual({ state: "pending", position: "queued" });
+    expect(await getJobStatus(db, storage, customer, queued.jobId)).toEqual({ state: "pending", position: "queued", workerOnline: false });
     expect(await getAiQuota(db, customer)).toEqual({ used: 1, limit: 10, remaining: 9 });
   });
 

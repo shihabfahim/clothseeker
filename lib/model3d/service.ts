@@ -10,6 +10,7 @@ import type { StorageAdapter } from "@/lib/storage/adapter";
 import { BUCKETS } from "@/lib/storage/buckets";
 import { isSafeObjectKey } from "@/lib/storage/object-key";
 import { productTryOnImageKey } from "@/lib/tryon/garment";
+import { pendingJob, type PendingJob } from "@/lib/ai/queue-status";
 import { designSignature, productSignature } from "@/lib/tryon/rules";
 import type { DesignSpec } from "@/types/design-spec";
 
@@ -128,7 +129,7 @@ function failureText(code: string | null): string {
 }
 
 export type GarmentModelStatus =
-  | { state: "pending"; position: "queued" | "running" }
+  | PendingJob
   | { state: "done"; modelUrl: string }
   | { state: "failed"; message: string };
 
@@ -139,7 +140,7 @@ export async function getGarmentModelStatus(db: PrismaClient, storage: StorageAd
     throw new Model3dError("NOT_FOUND", "That 3D view doesn't exist.");
   }
   if (job.status === "QUEUED" || job.status === "RUNNING") {
-    return { state: "pending", position: job.status === "QUEUED" ? "queued" : "running" };
+    return pendingJob(db, job.status);
   }
   if (job.status === "FAILED") {
     return { state: "failed", message: failureText(job.errorCode) };

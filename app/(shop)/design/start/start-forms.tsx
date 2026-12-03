@@ -7,6 +7,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { nativeSelectClass } from "@/components/ui/select";
+import { OFFLINE_MESSAGE, OfflineWatch } from "@/lib/ai/offline";
 import { GARMENT_TYPE_IDS, GARMENT_TYPES, type GarmentType } from "@/lib/catalog/garment-types";
 import { downscalePhoto } from "@/lib/media/client-resize";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
+    const offline = new OfflineWatch();
     const tick = async () => {
       if (cancelled) return;
       const response = await getStartStatusAction(waitingJob).catch(() => null);
@@ -100,6 +102,10 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
       }
       if (job.state === "failed") {
         setPhase({ kind: "error", message: job.message });
+        return;
+      }
+      if (offline.update(job)) {
+        setPhase({ kind: "error", message: OFFLINE_MESSAGE });
         return;
       }
       if (Date.now() - startedAt > GIVE_UP_MS) {

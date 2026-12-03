@@ -247,7 +247,7 @@ docs/developers/
 
 - **Disputes:** customers report problems with delivered items for 14 days (`DISPUTE_WINDOW_DAYS`) via `openDispute`. The team resolves them through `resolveDispute` → `moveItemAsAdmin` (refunds use `planItemRefunds`/`settleRefunds`). Evidence views never include address or phone.
 - **Audit:** `writeAudit` stores `actorRole`, so entries keep their meaning after an account is deleted. System sweeps write `actorId: null, actorRole: "SYSTEM"`. New admin pages, actions and routes must call `requireAdmin()` (or check `role !== "ADMIN"`); a test scans `app/admin/**` and fails otherwise.
-- **AI health:** refusals by a daily limit call `recordLimitHit` after the refused transaction. Workers write `worker_heartbeats` each poll.
+- **AI health:** refusals by a daily limit call `recordLimitHit` after the refused transaction. Workers write `worker_heartbeats` every 10 s on a timer (also during long jobs). Job status checks return `pendingJob(...)` (`workerOnline`), and every waiting screen uses `OfflineWatch` (`lib/ai/offline.ts`) to say the AI studio is offline after 15 s instead of polling for minutes.
 - **Build output** goes to `.next.nosync` locally (iCloud ignores `*.nosync`); Vercel keeps `.next`.
 - **Emails** use the outbox (`lib/notifications`):
   - Queue with `notify(tx, …)` in the event's transaction; item-status emails come automatically from `transitionItems` (`itemNotificationKind`).

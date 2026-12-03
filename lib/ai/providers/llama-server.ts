@@ -58,6 +58,8 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 export class LlamaServerProcess implements LoadedModel {
   private running: Running | null = null;
+  /** A start under way: requests arriving together (the own-dress job asks two questions at once) share one server. */
+  private starting: Promise<Running> | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
   private readonly spawnServer: SpawnServer;
   private readonly fetchImpl: FetchLike;
@@ -72,7 +74,7 @@ export class LlamaServerProcess implements LoadedModel {
     if (signal.aborted) throw new AiProviderError("local planner aborted", true, "TIMEOUT");
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.options.slot?.claim(this);
-    const running = this.running ?? (await this.start());
+    const running = this.running ?? (await (this.starting ??= this.start().finally(() => (this.starting = null))));
     const onAbort = () => this.close();
     signal.addEventListener("abort", onAbort, { once: true });
     try {

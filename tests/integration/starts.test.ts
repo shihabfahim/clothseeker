@@ -70,7 +70,7 @@ describe("start from a dress photo", () => {
     expect(photo.key.startsWith(`${customer.id}/references/`)).toBe(true);
 
     const { jobId } = await startDesignFrom(db, storage, customer, { mode: "photo", referenceKey: photo.key });
-    expect(await getStartStatus(db, storage, customer, jobId)).toEqual({ state: "pending", position: "queued" });
+    expect(await getStartStatus(db, storage, customer, jobId)).toEqual({ state: "pending", position: "queued", workerOnline: false });
     await processNextJob(deps());
     const result = await finished(customer, jobId);
 

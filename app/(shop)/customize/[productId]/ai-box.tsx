@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { RoundView } from "@/lib/ai/jobs";
+import { OFFLINE_MESSAGE, OfflineWatch } from "@/lib/ai/offline";
 import type { AiQuota } from "@/lib/ai/quota";
 import { downscalePhoto } from "@/lib/media/client-resize";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,7 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
+    const offline = new OfflineWatch();
     const tick = async () => {
       if (cancelled) return;
       const result = await getJobStatusAction(waitingJob).catch(() => null);
@@ -96,6 +98,10 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
       }
       if (job.state === "failed") {
         setPhase({ kind: "error", message: job.message });
+        return;
+      }
+      if (offline.update(job)) {
+        setPhase({ kind: "error", message: OFFLINE_MESSAGE });
         return;
       }
       if (Date.now() - startedAt > POLL_GIVE_UP_MS) {
