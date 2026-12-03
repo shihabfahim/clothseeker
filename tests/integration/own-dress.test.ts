@@ -10,7 +10,7 @@ import { FAKE_LOGO_MARKER, FakeImage, FakePhotoChecker, FakePlanner, FakeSketch,
 import { createDesignRoundJob, getJobStatus } from "@/lib/ai/jobs";
 import { storedOptionsSchema } from "@/lib/ai/rounds";
 import { getStartStatus, startDesignFrom, uploadReferencePhoto } from "@/lib/ai/starts";
-import type { GarmentShotProvider, PlannerProvider, SketchRenderer } from "@/lib/ai/types";
+import type { GarmentCutoutProvider, GarmentShotProvider, PlannerProvider, SketchRenderer } from "@/lib/ai/types";
 import { processNextJob, type AiWorkerDeps } from "@/lib/ai/worker/run";
 import type { Actor } from "@/lib/auth/policy";
 import { getCustomizationTemplate } from "@/lib/catalog/template-loader";
@@ -39,11 +39,11 @@ beforeEach(async () => {
   await createProduct({ variants: [{ size: "M", color: "Sage", priceMinor: 320_000, stock: 3 }] });
 });
 
-function deps(planner: PlannerProvider = new FakePlanner(), garmentShot?: GarmentShotProvider, sketch: SketchRenderer = new FakeSketch()): AiWorkerDeps {
+function deps(planner: PlannerProvider = new FakePlanner(), garmentShot?: GarmentShotProvider, sketch: SketchRenderer = new FakeSketch(), garmentCutout?: GarmentCutoutProvider): AiWorkerDeps {
   return {
     db,
     storage,
-    providers: { planner, image: new FakeImage(), tryOn: new FakeTryOn(), photoCheck: new FakePhotoChecker(), sketch, ...(garmentShot ? { garmentShot } : {}) },
+    providers: { planner, image: new FakeImage(), tryOn: new FakeTryOn(), photoCheck: new FakePhotoChecker(), sketch, ...(garmentShot ? { garmentShot } : {}), ...(garmentCutout ? { garmentCutout } : {}) },
     workerId: "worker-a",
     timeoutMs: 30_000,
     backoffMs: () => 0,
@@ -57,12 +57,12 @@ async function ownDress(
   customer: Actor,
   exact: boolean,
   photo?: Buffer,
-  options: { garmentType?: string; planner?: PlannerProvider; garmentShot?: GarmentShotProvider; sketch?: { note?: string; renderer?: SketchRenderer } } = {},
+  options: { garmentType?: string; planner?: PlannerProvider; garmentShot?: GarmentShotProvider; sketch?: { note?: string; renderer?: SketchRenderer }; garmentCutout?: GarmentCutoutProvider } = {},
 ) {
   const reference = await uploadReferencePhoto(storage, customer, photo ?? (await dressPhoto()));
   const fromSketch = options.sketch ? { sketch: true, note: options.sketch.note } : {};
   const { jobId } = await startDesignFrom(db, storage, customer, { mode: "own", referenceKey: reference.key, garmentType: options.garmentType ?? "auto", exact, ...fromSketch });
-  await processNextJob(deps(options.planner, options.garmentShot, options.sketch?.renderer));
+  await processNextJob(deps(options.planner, options.garmentShot, options.sketch?.renderer, options.garmentCutout));
   return { jobId, referenceKey: reference.key, status: await getStartStatus(db, storage, customer, jobId) };
 }
 
@@ -232,6 +232,35 @@ describe("your own dress from a photo", () => {
       data: { customerId: ava.id, productId: product.id, spec: {}, startedFrom: "PHOTO", referencePhotoKey: reference.key, status: "SAVED" },
     });
     await expect(requestQuote(db, storage, ava, { designId: design.id, notes: "" })).rejects.toBeInstanceOf(QuoteError);
+  });
+
+  it("cuts the garment out with the segmentation model when there is one, and by colour when it fails", async () => {
+    // A stand-in model: whatever differs from the photo's corner is the garment.
+    const calls: number[] = [];
+    const model: GarmentCutoutProvider = {
+      name: "test-cutout",
+      async matte(image) {
+        calls.push(image.length);
+        const { data, info } = await sharp(image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        const alpha = new Uint8Array(info.width * info.height);
+        for (let p = 0; p < alpha.length; p += 1) {
+          const d = Math.abs((data[p * 3] ?? 0) - (data[0] ?? 0)) + Math.abs((data[p * 3 + 1] ?? 0) - (data[1] ?? 0)) + Math.abs((data[p * 3 + 2] ?? 0) - (data[2] ?? 0));
+          alpha[p] = d > 40 ? 255 : 0;
+        }
+        return { width: info.width, height: info.height, alpha };
+      },
+    };
+    const ava = await createUser();
+    const withModel = await ownDress(ava, true, undefined, { garmentCutout: model });
+    expect(withModel.status.state).toBe("done");
+    expect(calls).toHaveLength(1);
+
+    const broken: GarmentCutoutProvider = {
+      name: "broken-cutout",
+      matte: () => Promise.reject(new AiProviderError("model couldn't load", false)),
+    };
+    const noah = await createUser();
+    expect((await ownDress(noah, true, undefined, { garmentCutout: broken })).status.state).toBe("done");
   });
 
   it("refuses a photo with a brand logo, and one with no garment in it, leaving nothing behind", async () => {

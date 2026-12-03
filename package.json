@@ -34,6 +34,7 @@
     "tryon:setup": "tsx scripts/setup-local-tryon.ts",
     "llm:setup": "tsx scripts/setup-local-llm.ts",
     "model3d:setup": "tsx scripts/setup-local-3d.ts",
+    "cutout:setup": "tsx scripts/setup-local-cutout.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
@@ -52,6 +53,7 @@
     "lucide-react": "^1.52.0",
     "next": "16.3.8",
     "nodemailer": "^10.0.16",
+    "onnxruntime-node": "1.30.0",
     "onnxruntime-web": "1.30.0",
     "opentype.js": "^2.0.0",
     "pdf-lib": "1.17.1",

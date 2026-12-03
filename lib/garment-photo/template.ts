@@ -7,7 +7,7 @@ import { MAX_PLACEMENT_AREAS, type PlacementArea } from "@/types/template";
 import { alignGarmentPhoto, frameGarmentPhoto, maskPng, PHOTO_HEIGHT, PHOTO_WIDTH, type AlignedPhoto, type PhotoBox } from "./align";
 import { backPicture } from "./back";
 import { pairName, type PartHint } from "./parts";
-import type { Mask } from "./segment";
+import type { Mask, Matte } from "./segment";
 import type { StyleChoice } from "./style-files";
 
 // A garment photo made ready for a photo template: lined up (align.ts), cut into part masks (Sleeves /
@@ -82,8 +82,9 @@ export async function ownPhotoPicture(
   type: GarmentType,
   within?: PhotoBox,
   hints?: readonly PartHint[],
+  matte?: Matte,
 ): Promise<{ image: Buffer; regions: OwnRegion[]; printAreas: PlacementArea[]; back: { image: Buffer; masks: Record<string, Buffer> } }> {
-  const framed = await frameGarmentPhoto(raw, type === "dress" ? "torso" : "shoulders", within, hints);
+  const framed = await frameGarmentPhoto(raw, type === "dress" ? "torso" : "shoulders", within, hints, matte);
   const taken = new Set<string>();
   let regions: OwnRegion[];
   if (framed.hintedParts && hints) {

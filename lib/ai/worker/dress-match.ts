@@ -166,6 +166,17 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
   if (signal.aborted) {
     throw new AiProviderError("job aborted", true, "TIMEOUT");
   }
+  // The garment told apart from its backdrop by a model, when one is set up (a help: without an answer
+  // it's cut out by colour, as before).
+  let matte = null;
+  if (deps.providers.garmentCutout) {
+    try {
+      matte = await deps.providers.garmentCutout.matte(source.data, signal);
+    } catch (error) {
+      if (signal.aborted) throw new AiProviderError("job aborted", true, "TIMEOUT");
+      deps.log?.("ai.own_dress_no_matte", { jobId: job.id, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
   let built;
   try {
     built = await buildOwnDress(db, storage, {
@@ -177,6 +188,7 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
       reading,
       shot,
       sketch,
+      matte,
     });
   } catch (error) {
     if (error instanceof OwnDressError) throw new AiJobRejected("GARMENT_NOT_FOUND");
@@ -192,7 +204,7 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
     if (finished.count !== 1) {
       throw new LostLease();
     }
-    deps.log?.("ai.start_own_dress", { jobId: job.id, exact: input.own.exact, read: reading !== null, boxed: reading?.box != null, parts: reading?.parts.length ?? 0, shot, sketch });
+    deps.log?.("ai.start_own_dress", { jobId: job.id, exact: input.own.exact, read: reading !== null, boxed: reading?.box != null, parts: reading?.parts.length ?? 0, shot, sketch, matte: matte !== null });
   } catch (error) {
     // The dress belongs to this attempt only.
     await removeOwnDress(db, storage, built.productId).catch(() => undefined);

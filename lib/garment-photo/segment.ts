@@ -4,6 +4,11 @@
 
 export type RgbImage = { data: Uint8Array; width: number; height: number };
 export type Mask = { data: Uint8Array; width: number; height: number };
+/**
+ * A segmentation model's answer for a photo: how sure it is, 0–255 per pixel, that the pixel belongs to the
+ * main object (the garment; a hanger or stand may be included). Any size: it is scaled to the photo.
+ */
+export type Matte = { width: number; height: number; alpha: Uint8Array };
 
 export type GarmentParts = {
   garment: Mask;
@@ -103,6 +108,8 @@ function largestComponent(mask: Mask): Mask {
     }
   }
   const out = emptyMask(width, height);
+  // Nothing at all stays nothing (unlabelled pixels would otherwise match `best` = 0 and fill the mask).
+  if (bestSize === 0) return out;
   for (let i = 0; i < out.data.length; i += 1) out.data[i] = labels[i] === best ? 1 : 0;
   return out;
 }
@@ -354,6 +361,19 @@ export function findGarment(image: RgbImage, options: { colours?: "one" | "sever
     garment = fillSmallHoles(smooth(filled), Math.round(width * height * 0.004));
   }
   if (maskArea(garment) < width * height * 0.03) throw new SegmentationError("The dress is too small or wasn't found");
+  return garment;
+}
+
+/**
+ * The garment from a segmentation model's matte, already scaled to the working size and cut at half
+ * (lib/garment-photo/align.ts): the model tells garment from backdrop, whatever their colours (a light
+ * blue band on a blue backdrop, which the colour rule above takes for backdrop). The same tidying as the
+ * colour rule: the biggest piece, no hook or stand pole, small holes filled.
+ */
+export function garmentFromMatte(mask: Mask): Mask {
+  const { width, height } = mask;
+  const garment = fillSmallHoles(largestComponent(trimThinEnds(largestComponent(mask))), Math.round(width * height * 0.004));
+  if (maskArea(garment) < width * height * 0.03) throw new SegmentationError("The garment is too small or wasn't found");
   return garment;
 }
 

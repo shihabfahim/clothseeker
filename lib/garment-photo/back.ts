@@ -11,10 +11,15 @@ import type { Mask } from "./segment";
 // named as front details (a pocket, a placket). Pure core (backView), sharp at the edge (backPicture).
 
 /** Parts only the front of a garment has: on the back they become the fabric around them. */
-const FRONT_ONLY = /button|pocket|placket|zip|fly\b|buckle|brooch|badge|logo|emblem|graphic|appliqu/i;
+const FRONT_ONLY = /button|pocket|placket|zip|fly\b|buckle|brooch|badge|logo|emblem|graphic|appliqu|drawstring|draw cord|\bcords?\b|toggle/i;
+/**
+ * A main area of the garment: a part named after one is fabric the back has too, even when its name also
+ * mentions a detail on it ("Lower body and pocket": painting it over turned a hoodie's light blue back pink).
+ */
+const MAIN_AREA = /\b(body|bodice|band|skirt|sleeves?|torso|panel|hem|yoke|hood|waist)\b/i;
 
 export function frontOnlyPart(label: string): boolean {
-  return FRONT_ONLY.test(label);
+  return FRONT_ONLY.test(label) && !MAIN_AREA.test(label);
 }
 
 /** How much of the front neckline's depth the back keeps. */
@@ -221,6 +226,16 @@ export function backView(
     }
   }
 
+  /** The nearest fabric of any kept part in row `y`, from `x` towards `step` (-1 left, 1 right): not painted over. */
+  const otherFabric = (x: number, y: number, step: -1 | 1): { x: number; colour: readonly [number, number, number] } | null => {
+    for (let cx = x + step; cx >= 0 && cx < width; cx += step) {
+      const p = y * width + cx;
+      const o = owner[p] ?? -1;
+      if (o >= 0 && kept[o] && (garment[p] ?? 0) >= 200 && !repaint[p]) return { x: cx, colour: [out[p * 3] ?? 0, out[p * 3 + 1] ?? 0, out[p * 3 + 2] ?? 0] };
+    }
+    return null;
+  };
+
   // Each kept part: details that stand out from the fabric around them join the pixels to paint over
   // (twice, as a big detail pulls its surroundings towards it), then those are painted with the fabric
   // around them, in a window around the part.
@@ -297,14 +312,61 @@ export function backView(
     const plain = fabric.map(median);
     const near = fabricAround(planes, weight, ww, wh, FABRIC_RADIUS);
     const wide = fabricAround(planes, weight, ww, wh, WIDE_RADIUS);
+    // The fabric just left and right of each pixel in its own row (window indexes, -1 = none).
+    const leftAt = new Int32Array(ww * wh).fill(-1);
+    const rightAt = new Int32Array(ww * wh).fill(-1);
+    for (let wy = 0; wy < wh; wy += 1) {
+      let last = -1;
+      for (let wx = 0; wx < ww; wx += 1) {
+        const w = wy * ww + wx;
+        if (weight[w]) last = w;
+        leftAt[w] = last;
+      }
+      last = -1;
+      for (let wx = ww - 1; wx >= 0; wx -= 1) {
+        const w = wy * ww + wx;
+        if (weight[w]) last = w;
+        rightAt[w] = last;
+      }
+    }
+    const painted = new Float32Array(ww * wh * 3);
     for (let w = 0; w < ww * wh; w += 1) {
       const p = at(w % ww, Math.floor(w / ww));
       if (owner[p] !== i || !repaint[p]) continue;
+      // Fabric on both sides in the same row: blend the two by distance. Garments are mostly made in
+      // horizontal bands (colour blocks, a hem, stripes across), so a big pocket or a closed neckline takes
+      // its own rows' colours; the fabric around (a blur) reached into the band above, which turned a
+      // hoodie's light blue pocket area pink. This part's own fabric first; where a row has none on one
+      // side (a pocket as wide as the body), another part's fabric in that row (the sleeves beside it).
+      const wx = w % ww;
+      const wy = Math.floor(w / ww);
+      const own = (k: number) => (k >= 0 ? { x: x0 + (k % ww), colour: pixel(k) } : null);
+      const left = own(leftAt[w] ?? -1) ?? otherFabric(x0 + wx, y0 + wy, -1);
+      const right = own(rightAt[w] ?? -1) ?? otherFabric(x0 + wx, y0 + wy, 1);
+      if (left && right && right.x > left.x) {
+        const t = (x0 + wx - left.x) / (right.x - left.x);
+        for (let c = 0; c < 3; c += 1) painted[w * 3 + c] = (left.colour[c] ?? 0) * (1 - t) + (right.colour[c] ?? 0) * t;
+        continue;
+      }
       const around = (near[3]?.[w] ?? 0) > 1e-3 ? near : wide;
       const s = around[3]?.[w] ?? 0;
+      for (let c = 0; c < 3; c += 1) painted[w * 3 + c] = s > 1e-3 ? (around[c]?.[w] ?? 0) / s : (plain[c] ?? 0);
+    }
+    // Softened up and down among the painted pixels, so single rows' shading doesn't show as streaks.
+    for (let w = 0; w < ww * wh; w += 1) {
+      const p = at(w % ww, Math.floor(w / ww));
+      if (owner[p] !== i || !repaint[p]) continue;
       const a = (garment[p] ?? 0) / 255;
       for (let c = 0; c < 3; c += 1) {
-        const colour = s > 1e-3 ? (around[c]?.[w] ?? 0) / s : (plain[c] ?? 0);
+        let sum = 0;
+        let count = 0;
+        for (let dy = -3; dy <= 3; dy += 1) {
+          const v = w + dy * ww;
+          if (v < 0 || v >= ww * wh || !repaint[at(v % ww, Math.floor(v / ww))] || owner[at(v % ww, Math.floor(v / ww))] !== i) continue;
+          sum += painted[v * 3 + c] ?? 0;
+          count += 1;
+        }
+        const colour = count > 0 ? sum / count : (painted[w * 3 + c] ?? 0);
         const backdrop = c === 0 ? BACKDROP.r : c === 1 ? BACKDROP.g : BACKDROP.b;
         out[p * 3 + c] = Math.max(0, Math.min(255, Math.round(colour * a + backdrop * (1 - a))));
       }

@@ -5,7 +5,7 @@ import { GARMENT_TYPES, type GarmentType } from "@/lib/catalog/garment-types";
 import { SIZE_ORDER } from "@/lib/catalog/size-chart";
 import type { PrismaClient } from "@/lib/db/client";
 import { saveDesign } from "@/lib/design/service";
-import { SegmentationError } from "@/lib/garment-photo/segment";
+import { SegmentationError, type Matte } from "@/lib/garment-photo/segment";
 import { ownDressName, readStyle, type GarmentReading } from "@/lib/own-dress/read";
 import { ownPhotoPicture } from "@/lib/garment-photo/template";
 import type { StorageAdapter } from "@/lib/storage/adapter";
@@ -44,6 +44,8 @@ export type OwnDressInput = {
   shot?: boolean;
   /** `photo` is an AI rendering of the customer's drawing (`referenceKey`, the team's reference). */
   sketch?: boolean;
+  /** A segmentation model's matte of `photo` (lib/ai GarmentCutoutProvider); null = cut out by colour only. */
+  matte?: Matte | null;
 };
 
 /** The style option labels say what the AI saw ("V-neck"), else "As in your photo". */
@@ -94,14 +96,17 @@ export async function buildOwnDress(db: PrismaClient, storage: StorageAdapter, i
   // Just the garment inside the box the AI found, split into the parts it named; failing that, anything
   // in the photo with the shape-based parts.
   const hints = reading?.parts ?? [];
-  const attempts = [
+  const byColour = [
     ...(reading?.box || hints.length > 0 ? [{ within: reading?.box ?? undefined, hints }] : []),
     { within: undefined, hints: [] },
   ];
+  // The model's matte first (it finds the garment whatever its colours), then the colour rule as before.
+  const matte = input.matte ?? undefined;
+  const attempts = [...(matte ? byColour.map((a) => ({ ...a, matte })) : []), ...byColour.map((a) => ({ ...a, matte: undefined }))];
   let found = null;
-  for (const { within, hints: partHints } of attempts) {
+  for (const { within, hints: partHints, matte: withMatte } of attempts) {
     try {
-      const attempt = await ownPhotoPicture(input.photo, type, within, partHints);
+      const attempt = await ownPhotoPicture(input.photo, type, within, partHints, withMatte);
       if (attempt.regions.length > 0) {
         found = attempt;
         break;

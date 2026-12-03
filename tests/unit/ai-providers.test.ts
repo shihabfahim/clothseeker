@@ -365,6 +365,7 @@ describe("getAiProviders", () => {
     SKETCH_PROVIDER: "fake" as const,
     CLOUDFLARE_SKETCH_MODEL: "@cf/black-forest-labs/flux-2-klein-4b",
     MODEL3D_PROVIDER: "fake" as const,
+    GARMENT_CUTOUT_PROVIDER: "colour" as const,
   };
 
   it("uses the fakes by default and the real adapters when configured", () => {
@@ -391,5 +392,7 @@ describe("getAiProviders", () => {
   it("makes 3D views with the fake by default, and the local model only once it's set up", () => {
     expect(getAiProviders(env).garmentModel?.name).toBe("fake");
     expect(() => getAiProviders({ ...env, MODEL3D_PROVIDER: "local", LOCAL_3D_DIR: "/nonexistent/local-3d" })).toThrow(/pnpm model3d:setup/);
+    expect(() => getAiProviders({ ...env, GARMENT_CUTOUT_PROVIDER: "local", LOCAL_CUTOUT_DIR: "/nonexistent/garment-cutout" })).toThrow(/pnpm cutout:setup/);
+    expect(getAiProviders(env).garmentCutout).toBeUndefined();
   });
 });

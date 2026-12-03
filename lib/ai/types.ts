@@ -2,6 +2,7 @@ import type { DecorationId } from "@/lib/catalog/decorations";
 import type { FontId } from "@/lib/catalog/fonts";
 import type { PatternId } from "@/lib/catalog/patterns";
 import type { GarmentType, GarmentTypeInfo, StyleGroup } from "@/lib/catalog/garment-types";
+import type { Matte } from "@/lib/garment-photo/segment";
 
 // Provider interfaces. Only the worker calls providers; the app only queues jobs (lib/ai/jobs.ts).
 // Implementations (lib/ai/providers): fake.ts (default, deterministic), gemini.ts and planner-local.ts
@@ -164,6 +165,18 @@ export interface GarmentModelProvider {
 }
 
 /**
+ * Separates a customer's own garment from the backdrop of its photo (lib/own-dress), instead of telling
+ * them apart by colour.
+ */
+export interface GarmentCutoutProvider {
+  readonly name: string;
+  /** How sure the model is, per pixel, that it's the garment (a hanger or stand may be included; the caller trims them). */
+  matte(image: Buffer, signal: AbortSignal): Promise<Matte>;
+  close?(): void;
+}
+
+/**
+ * `garmentCutout` is optional: without it, customers' own garments are cut out by colour.
  * `garmentShot` is optional: without it, customers' own garments are cut out of their photos as they are.
  * Without `sketch`, a customer's drawing can't become a garment (the job fails with SKETCH_NOT_RENDERED).
  * Without `garmentModel`, there's no 3D view (its jobs fail with NOT_AVAILABLE).
@@ -176,4 +189,5 @@ export type AiProviders = {
   garmentShot?: GarmentShotProvider;
   sketch?: SketchRenderer;
   garmentModel?: GarmentModelProvider;
+  garmentCutout?: GarmentCutoutProvider;
 };

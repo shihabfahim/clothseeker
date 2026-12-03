@@ -77,6 +77,7 @@ async function main(): Promise<number> {
       providers.planner.close?.();
       providers.tryOn.close?.();
       providers.garmentModel?.close?.();
+      providers.garmentCutout?.close?.();
     };
     const ai: AiWorkerDeps = {
       db: prisma,

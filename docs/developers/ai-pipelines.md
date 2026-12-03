@@ -179,6 +179,8 @@ own:    the same DRESS_MATCH job, payload.own = { garmentType ("auto" by default
 worker: brand-logo check (as above), alongside everything up to the reading (a logo still refuses the job)
         → garmentShot.productShot (optional: an AI product shot of the same garment; null = use the photo)
         → planner.readGarment → parseGarmentReading (lib/own-dress/read.ts; failures = no reading)
+        → garmentCutout.matte (optional, GARMENT_CUTOUT_PROVIDER=local: a segmentation model's mask of the
+          garment; failures = cut out by colour as before)
         → ownPhotoPicture (lib/garment-photo/template.ts → frameGarmentPhoto: the whole garment cut out
           onto the studio backdrop, cut into Sleeves/Bodice/Skirt or Body;
           backPicture: a back made from the front, lib/garment-photo/back.ts)
@@ -189,6 +191,7 @@ worker: brand-logo check (as above), alongside everything up to the reading (a l
 browser: /customize/{product}?design=… (see it → "Try it on" → "Request a price")
 ```
 
+- **Cutting the garment out** (2026-12-01). The colour rule (`findGarment`) learns the garment's colours from its middle rows and the backdrop's from the photo's edges, so a band near the backdrop's colour is lost: a pink-and-light-blue hoodie on a blue backdrop came out without its light blue third and the lower halves of its sleeves. With `GARMENT_CUTOUT_PROVIDER=local` the worker asks a segmentation model first (`LocalGarmentCutout`, `lib/ai/providers/cutout-local.ts`): **IS-Net general use** (Apache-2.0) in `onnxruntime-node` on the CPU, about 1.5 s and 1.4 GB a photo on the 8 GB Mac, holding the `ModelSlot`. Its matte goes through the same steps (`garmentFromMatte`: biggest piece, no hook or stand pole; the AI's box; the AI's parts). It keeps a hanger like any background remover: the box removes most of it, and a sliver at the hood or neckline can remain. The colour rule stays the fallback (no model set up, the model failing, or no garment in its matte). Measured on that hoodie: BiRefNet lite took 15 minutes and 12 GB (swapping), U²-Net 0.6 s but softer edges; the WebAssembly runtime runs out of memory at 1024×1024.
 - **The picture.** It looks like a catalogue shot and is the same garment.
   - **Not lined up.** It isn't lined up like the catalogue's style pictures: that framing crops to the shoulders-to-waist and enlarges, which cut most of a long garment away and blurred the rest. Instead the whole garment is fitted into the 900×1170 picture, uncropped and centred. The mannequin, stand and backdrop are removed, and the garment is placed on a plain studio backdrop (`BACKDROP`).
   - **Several colours.** Customer photos are cut out with `findGarment(…, { colours: "several" })`. It follows the garment wherever it stands in the photo, keeps every main colour (a k-means of the garment's middle), and fills pale fabric inside the garment's rows that barely differs from the backdrop (a white shirt inside an open black jacket).
@@ -197,6 +200,7 @@ browser: /customize/{product}?design=… (see it → "Try it on" → "Request a 
     - the neckline, closed to 30% of its depth between the shoulder tops;
     - small details that stand out from the fabric around them (buttons, embroidery, a print), with their soft edges;
     - parts the AI named as front details (`frontOnlyPart`: buttons, pocket, placket, zip, logo…), which join the nearest other part.
+    What's painted over takes the fabric just left and right of it **in the same row** (this part's fabric first, another part's in that row when it has none on a side), blended by distance and softened up and down; only where a row has no fabric on one side does it fall back to the fabric around it. Garments are mostly made in horizontal bands, and the blur reached into the band above: a hoodie's light blue pocket area came out pink (fixed 2026-12-01). Drawstrings and cords count as front-only too, and a part named after a main area ("Lower body and pocket") is never front-only.
     A part where details cover more than 12% is taken to be patterned and kept as it is. The template gets the back picture, a back mask per part, a back style picture and a "Whole back" print area, so the AI design box can place items on the back too. Limits: it's a guess. Dense front embroidery can leave a faint trace, and a back that really differs (an open back, a zip, a bow) isn't known. Garments built before this have no back; build them again to get one.
 - **What the AI reads** (decided 2026-11-05). The worker asks the planner one more question about the photo (`readGarment`, Gemini about 2–5 s). It gets back:
   - the type (dress, shirt, panjabi or other; jackets, coats and tops count as shirts);

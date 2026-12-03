@@ -94,5 +94,7 @@ describe("the back of a customer's own garment", () => {
   it("knows the parts only a garment's front has", () => {
     expect(["Buttons", "Chest pocket", "Front placket", "Zip", "Logo patch"].every(frontOnlyPart)).toBe(true);
     expect(["Bodice", "Sleeves", "Collar", "Skirt", "Jacket body"].some(frontOnlyPart)).toBe(false);
+    // A main area with a detail on it is still fabric the back has.
+    expect(["Lower body and pocket", "Body with kangaroo pocket", "Middle band with zip", "Sleeve with button cuff"].some(frontOnlyPart)).toBe(false);
   });
 });

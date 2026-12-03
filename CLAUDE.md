@@ -46,6 +46,7 @@ This replaces the original marketplace brief (decided 2026-10-06): seller onboar
 | ImageProvider | Cloudflare Workers AI or Hugging Face. Also turns a customer's drawing into a realistic garment photo (`SketchRenderer`, `SKETCH_PROVIDER`, approved 2026-11-15) |
 | TryOnProvider | Public Hugging Face Space/API, or CatVTON on the worker's own machine (`TRYON_PROVIDER=local`, approved 2026-11-02) |
 | GarmentModelProvider | The 3D view: TripoSR on the worker's own machine (`MODEL3D_PROVIDER=local`, added 2026-11-15 when the user asked for the 3D preview); `<model-viewer>` shows it in the browser |
+| GarmentCutoutProvider | Cutting a customer's own garment out of its photo: IS-Net general use on the worker's own machine (`GARMENT_CUTOUT_PROVIDER=local`, `onnxruntime-node`, added 2026-12-01 when the colour rule lost a hoodie's light blue band); the colour rule is the default and the fallback |
 | Background removal | `@imgly/background-removal` (in the browser) |
 | Payments / shipping | Sandbox/mock payment gateway; mocked courier updates |
 | Deployment | Vercel Hobby + Supabase |
