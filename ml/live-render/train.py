@@ -9,7 +9,11 @@ held out (by id), so the reported numbers are on people the model never saw. Wri
 and with --export, the browser's model: live-render.onnx (float32: float16 needs the GPU's optional
 "shader-f16" feature, which many devices lack, and saved only ~4 ms a frame).
 
-  python ml/live-render/train.py --data <data-dir> --out <dir> [--steps 20000] [--perceptual 0.1] [--export]
+  python ml/live-render/train.py --data <data-dir> --out <dir> [--steps 20000] [--perceptual 0.1] [--warp] [--export]
+
+--warp trains the model that moves the frame's pixels instead of repainting them (model.py), with a smoothness
+loss on its flow (--smooth). Held-out checks also report `sharpness`: the output's fine detail inside the
+garment against the teacher's (1 = as sharp, lower = blurred), because L1 alone rewards a blurred average.
 """
 
 import argparse
@@ -141,6 +145,16 @@ def gradients(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return x[..., :, 1:] - x[..., :, :-1], x[..., 1:, :] - x[..., :-1, :]
 
 
+def sharpness(out: torch.Tensor, target: torch.Tensor, region: torch.Tensor) -> float:
+    """Fine detail (gradient size) of out against target inside region: 1 = as sharp as the teacher."""
+    ox, oy = gradients(out)
+    tx, ty = gradients(target)
+    rx, ry = region[..., :, 1:], region[..., 1:, :]
+    detail_out = (ox.abs() * rx).sum() + (oy.abs() * ry).sum()
+    detail_target = (tx.abs() * rx).sum() + (ty.abs() * ry).sum()
+    return float(detail_out / detail_target.clamp_min(1e-6))
+
+
 def psnr(a: torch.Tensor, b: torch.Tensor) -> float:
     return float(10 * torch.log10(1 / F.mse_loss(a, b).clamp_min(1e-8)))
 
@@ -161,6 +175,8 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=16)
     parser.add_argument("--perceptual", type=float, default=0.0, help="weight of the perceptual loss (0 = off)")
     parser.add_argument("--every", type=int, default=500, help="steps between held-out checks")
+    parser.add_argument("--warp", action="store_true", help="move the frame's pixels (flow) instead of repainting them")
+    parser.add_argument("--smooth", type=float, default=0.05, help="weight of the warp's smoothness loss")
     parser.add_argument("--export", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -187,7 +203,7 @@ def main() -> None:
     train_set, val_set = Pairs(train_files, True), Pairs(val_files, False)
     loader = DataLoader(train_set, batch_size=args.batch, shuffle=True, drop_last=len(train_set) >= args.batch, num_workers=2 if device.type == "cuda" else 0, persistent_workers=device.type == "cuda")
     val_loader = DataLoader(val_set, batch_size=args.batch)
-    model = LiveRender(width=args.width, block="plain").to(device)
+    model = LiveRender(width=args.width, block="plain", warp=args.warp, size=(MODEL_W, MODEL_H)).to(device)
     perceptual = Perceptual().to(device) if args.perceptual > 0 else None
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1, (s + 1) / 500) * 0.5 * (1 + math.cos(math.pi * min(1, s / args.steps))))
@@ -195,19 +211,22 @@ def main() -> None:
 
     def evaluate(step: int) -> float:
         model.eval()
-        losses, baseline, scores = [], [], []
+        losses, baseline, scores, sharp, sharp_mirror = [], [], [], [], []
         with torch.no_grad():
-            for i, (x, target, _) in enumerate(val_loader):
+            for i, (x, target, cover) in enumerate(val_loader):
                 x, target = x.to(device), target.to(device)
                 out, _ = composite(model, x)
                 losses.append(F.l1_loss(out, target).item())
                 baseline.append(F.l1_loss(x[:, :3], target).item())
                 scores.append(psnr(out, target))
+                region = (cover > 0.5).float().to(device)
+                sharp.append(sharpness(out, target, region))
+                sharp_mirror.append(sharpness(x[:, :3], target, region))
                 if i == 0:
                     save_samples(args.out / f"samples-{step:06d}.png", x, out, target)
         model.train()
         loss = sum(losses) / len(losses)
-        note({"msg": "train.held_out", "step": step, "l1": round(loss, 4), "l1_mirror": round(sum(baseline) / len(baseline), 4), "psnr": round(sum(scores) / len(scores), 2)})
+        note({"msg": "train.held_out", "step": step, "l1": round(loss, 4), "l1_mirror": round(sum(baseline) / len(baseline), 4), "psnr": round(sum(scores) / len(scores), 2), "sharpness": round(sum(sharp) / len(sharp), 3), "sharpness_mirror": round(sum(sharp_mirror) / len(sharp_mirror), 3)})
         return loss
 
     best = math.inf
@@ -222,6 +241,9 @@ def main() -> None:
             loss = F.l1_loss(out, target) + 0.5 * (F.l1_loss(gx, tx) + F.l1_loss(gy, ty))
             if perceptual is not None:
                 loss = loss + args.perceptual * perceptual(out, target)
+            if args.warp and model.last_flow is not None:
+                fx, fy = gradients(model.last_flow)
+                loss = loss + args.smooth * (fx.abs().mean() + fy.abs().mean()) * 100
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

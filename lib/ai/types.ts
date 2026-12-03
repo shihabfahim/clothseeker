@@ -43,6 +43,8 @@ export type PlanRequest = {
   current: PlanSummary;
   /** Set for follow-ups such as "like option 2 but darker". */
   reference: PlanSummary | null;
+  /** "Generate again": the ideas already shown for this same request (newest first), which new ones must not repeat. */
+  alreadyShown: PlanSummary[];
   /** Stable per request; lets deterministic providers vary between "Generate again" rounds. */
   seed: string;
 };

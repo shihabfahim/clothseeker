@@ -19,7 +19,7 @@ async function openDesigner(page: Page) {
 async function generate(page: Page, instruction: string) {
   const box = page.getByTestId("ai-box");
   await box.getByLabel("Describe your idea").fill(instruction);
-  await box.getByRole("button", { name: "Generate 4 ideas" }).click();
+  await box.getByRole("button", { name: "Generate 2 ideas" }).click();
 }
 
 test.describe("@supabase AI design box", () => {
@@ -31,8 +31,8 @@ test.describe("@supabase AI design box", () => {
     await expect(box).toContainText("Clothing brand logos can't be used.");
 
     await generate(page, "Make it evening-ready in emerald");
-    await expect(box.getByTestId("ai-loading-card")).toHaveCount(4);
-    await expect(box.getByTestId("ai-option")).toHaveCount(4, { timeout: 30_000 });
+    await expect(box.getByTestId("ai-loading-card")).toHaveCount(2);
+    await expect(box.getByTestId("ai-option")).toHaveCount(2, { timeout: 30_000 });
     await expect(page).toHaveURL(/\?design=[0-9a-f-]{36}$/);
     await expect(page.getByTestId("ai-quota")).toHaveText("9 of 10 AI rounds left today");
     // Not saved yet: the AI box only made a hidden draft.
@@ -57,15 +57,15 @@ test.describe("@supabase AI design box", () => {
     await box.getByRole("button", { name: "Refine option 2" }).click();
     await expect(box.getByTestId("ai-reference")).toHaveText(/Refers to option 2/);
     await box.getByRole("button", { name: "Like option 2 but darker" }).click();
-    await box.getByRole("button", { name: "Generate 4 ideas" }).click();
-    await expect(box.getByTestId("ai-loading-card")).toHaveCount(4);
+    await box.getByRole("button", { name: "Generate 2 ideas" }).click();
+    await expect(box.getByTestId("ai-loading-card")).toHaveCount(2);
     await expect(box.getByTestId("ai-results")).toContainText("Like option 2 but darker", { timeout: 30_000 });
-    await expect(box.getByTestId("ai-option")).toHaveCount(4);
+    await expect(box.getByTestId("ai-option")).toHaveCount(2);
 
     // Generate again: same words, fresh ideas, another round in the history.
     await box.getByRole("button", { name: "Generate again" }).click();
-    await expect(box.getByTestId("ai-loading-card")).toHaveCount(4);
-    await expect(box.getByTestId("ai-option")).toHaveCount(4, { timeout: 30_000 });
+    await expect(box.getByTestId("ai-loading-card")).toHaveCount(2);
+    await expect(box.getByTestId("ai-option")).toHaveCount(2, { timeout: 30_000 });
     await expect(page.getByTestId("ai-quota")).toHaveText("7 of 10 AI rounds left today");
     await expect(box.getByTestId("ai-history")).toContainText("Previous rounds (3)");
 

@@ -163,7 +163,7 @@ describe("your own dress from a photo", () => {
     expect(await db.product.findUniqueOrThrow({ where: { id: status.result.productId } })).toMatchObject({ name: "Your dress", garmentType: "dress" });
   });
 
-  it("gets AI ideas like our dresses: four options on the customer's own dress, its cut kept", async () => {
+  it("gets AI ideas like our dresses: two options on the customer's own dress, its cut kept", async () => {
     const ava = await createUser();
     const { productId, designId } = await built(ava);
     const design = await db.design.findUniqueOrThrow({ where: { id: designId } });
@@ -171,7 +171,7 @@ describe("your own dress from a photo", () => {
     expect(await processNextJob(deps())).toBe(true);
     const status = await getJobStatus(db, storage, ava, queued.jobId);
     if (status.state !== "done") throw new Error(`expected done, got ${JSON.stringify(status)}`);
-    expect(status.round.options).toHaveLength(4);
+    expect(status.round.options).toHaveLength(2);
 
     const context = await loadDesignContext(db, storage, productId, { viewerId: ava.id });
     if (!context) throw new Error("no context");
@@ -292,7 +292,7 @@ describe("your own dress from a photo", () => {
     await expect(startDesignFrom(db, storage, ava, { mode: "own", referenceKey: reference.key, garmentType: "dress", exact: false, sketch: true, note: "x".repeat(201) })).rejects.toBeInstanceOf(AiError);
   });
 
-  it("from a drawing, in two steps: three pictures to pick from, then the picked one becomes the dress", async () => {
+  it("from a drawing, in two steps: two pictures to pick from, then the picked one becomes the dress", async () => {
     const ava = await createUser();
     const variants: (number | undefined)[] = [];
     const fake = new FakeSketch();
@@ -303,15 +303,15 @@ describe("your own dress from a photo", () => {
     await processNextJob(deps(undefined, undefined, renderer));
     const rendered = await getStartStatus(db, storage, ava, first.jobId);
     if (rendered.state !== "rendered") throw new Error(`expected renderings, got ${JSON.stringify(rendered)}`);
-    expect(rendered.renders).toHaveLength(3);
-    expect(variants).toEqual([0, 1, 2]);
+    expect(rendered.renders).toHaveLength(2);
+    expect(variants).toEqual([0, 1]);
     for (const render of rendered.renders) expect(render.key).toMatch(new RegExp(`^${ava.id}/sketch-renders/`));
-    // The same drawing and note give the same pictures; "show me three more" makes a new set.
+    // The same drawing and note give the same pictures; "show me two more" makes a new set.
     expect((await startDesignFrom(db, storage, ava, { mode: "sketch", referenceKey: drawing.key, note: "Navy linen" })).cached).toBe(true);
     const more = await startDesignFrom(db, storage, ava, { mode: "sketch", referenceKey: drawing.key, note: "Navy linen", round: 1 });
     expect(more.cached).toBe(false);
     await processNextJob(deps(undefined, undefined, renderer));
-    expect(variants).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(variants).toEqual([0, 1, 2, 3]);
 
     // The picked picture is built as it is: no rendering again.
     const picked = rendered.renders[1]?.key ?? "";
@@ -319,7 +319,7 @@ describe("your own dress from a photo", () => {
     await processNextJob(deps(undefined, undefined, renderer));
     const status = await getStartStatus(db, storage, ava, built.jobId);
     if (status.state !== "done") throw new Error(`expected done, got ${JSON.stringify(status)}`);
-    expect(variants).toHaveLength(6);
+    expect(variants).toHaveLength(4);
     const product = await db.product.findUniqueOrThrow({ where: { id: status.result.productId } });
     expect(product.description).toContain("AI rendering of the customer's sketch");
     expect(await db.design.findUniqueOrThrow({ where: { id: status.result.designId } })).toMatchObject({ referencePhotoKey: drawing.key, status: "DRAFT", referenceIsDrawing: true });
@@ -342,7 +342,7 @@ describe("your own dress from a photo", () => {
     const nothing = await startDesignFrom(db, storage, ava, { mode: "sketch", referenceKey: drawing.key, note: "Red silk" });
     await processNextJob(deps(undefined, undefined, refusing));
     expect(await getStartStatus(db, storage, ava, nothing.jobId)).toMatchObject({ state: "failed", code: "SKETCH_NOT_RENDERED" });
-    // Only the first set's three pictures are stored.
-    expect([...storage.objects.keys()].filter((id) => id.includes(`${ava.id}/sketch-renders/`))).toHaveLength(3);
+    // Only the first set's two pictures are stored.
+    expect([...storage.objects.keys()].filter((id) => id.includes(`${ava.id}/sketch-renders/`))).toHaveLength(2);
   });
 });

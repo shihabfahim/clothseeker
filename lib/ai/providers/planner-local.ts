@@ -12,6 +12,7 @@ import {
   matchResponseSchema,
   PLAN_SYSTEM,
   planRequestText,
+  planTemperature,
   planResponseSchema,
   READ_REQUEST_TEXT,
   READ_SCHEMA,
@@ -103,7 +104,7 @@ export class LocalPlanner implements PlannerProvider {
   }
 
   planDesign(request: PlanRequest, signal: AbortSignal): Promise<unknown> {
-    return this.generate(PLAN_SYSTEM, planRequestText(request), request.images, planResponseSchema(request.constraints), this.options.temperature ?? 0.6, signal);
+    return this.generate(PLAN_SYSTEM, planRequestText(request), request.images, planResponseSchema(request.constraints), planTemperature(request, this.options.temperature), signal);
   }
 
   private async generate(system: string, text: string, images: ProviderImage[], schema: JsonSchema, temperature: number, signal: AbortSignal): Promise<unknown> {

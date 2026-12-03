@@ -12,7 +12,7 @@ This folder is **training code, never deployed**. Model files are generated outs
 |---|---|---|
 | 1. Speed test | Untrained variants timed in Chrome on WebGPU and WebAssembly, next to the mirror's own models | **Done 2026-11-28: go, WebGPU only** |
 | 2. Dataset | AI-generated people × our garments × poses: the mirror's frame (input) and CatVTON's photo (target) | **Tools done 2026-11-28; collecting** (400 people, 2,000 pairs) |
-| 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | **Tools done and checked 2026-11-28; first real run when ~600 pairs are ready** |
+| 3. Train | On free GPU time (Kaggle), with frame-to-frame stability | **First run 2026-11-30: beat the mirror on L1 but blurred the garment (not shipped). Warp model built 2026-12-01; training** |
 | 4. In the shop | A "Realistic" switch in the live mirror on WebGPU devices; the overlay stays the fallback | **Built and checked 2026-11-29; switched on when a trained model beats the plain mirror** |
 
 ## Setup
@@ -81,18 +81,22 @@ Everything goes to `~/.cache/clothseeker/live-render/data` (or `LIVE_RENDER_DATA
 |---|---|
 | `prepare.py [data-dir]` | Crops every finished pair around the garment: the mirror's coverage grown a fifth of its width for each arm, in the model's 3:4 shape, stored at 1.5× (288×384) so training can vary scale and position. `crops/<pair>.npz`, about 220 KB a pair (2,000 pairs ≈ 440 MB). The live mirror will crop the same way from its own coverage (`crop_box`). |
 | `train.py --data … --out …` | Trains on NVIDIA (CUDA), Apple (MPS) or the CPU. Holds out every tenth person (by a hash of the id), so the numbers are on people it never saw; `l1_mirror` is how far today's mirror is from the teacher, the number to beat. Saves the best weights, held-out samples (mirror \| LiveRender \| teacher) and a log, and with `--export` the browser's model (`live-render.onnx`, float32: float16 needs the GPU's optional shader-f16 feature, which many devices lack). |
-| `kaggle_train.py [--steps] [--perceptual] [--dry-run]` | Uploads the crops as a **private** Kaggle dataset, runs `train.py` as a private script on a free T4 GPU, waits and downloads the results to `~/.cache/clothseeker/live-render/runs/<time>/`. Needs `~/.kaggle/kaggle.json` (kaggle.com → Settings → API → Create New Token; never in the repo). `--dry-run` runs the same joined script here for 20 steps first. |
+| `kaggle_train.py [--steps] [--perceptual] [--in-place] [--dry-run]` | Uploads the crops as a **private** Kaggle dataset, runs `train.py` as a private script on a free T4 GPU, waits and downloads the results to `~/.cache/clothseeker/live-render/runs/<time>/`. Needs a Kaggle API token in `~/.kaggle/access_token` (kaggle.com → Settings → API → Generate New Token; `chmod 600`, never in the repo) or a legacy `~/.kaggle/kaggle.json`. It trains the warp model unless `--in-place`. `--dry-run` runs the same joined script here for 20 steps first. Kaggle gives GPUs and internet only to **phone-verified** accounts (the script stops at once without a GPU); a free account runs at most 2 GPU sessions at a time, and the queue for a T4 can take hours. |
 
 **How it learns:**
 
 - **Augmentation:** scale and position ±12% / ±5%, mirroring, the room's light (gain, tint, gamma; the same for the frame and the teacher), and webcam noise on the frame only.
 - **The previous frame (self-anchoring):** in 35% of examples it is the mirror's own frame (a first frame). Otherwise it is the teacher's photo moved by up to 3%, scaled ±3%, softened and slightly recoloured, so the model learns to use its last answer without copying it blindly.
 - **Losses:** L1 on the composited picture, L1 on its edges (×0.5), and optionally a perceptual loss (VGG16's early layers, `--perceptual`, 0.1 by default on Kaggle), which rewards real texture over blur.
+- **Warp (`--warp`, the default on Kaggle):** the model moves the frame's own pixels (a flow, GridSample) and shades them, plus a small colour correction, instead of repainting; a smoothness loss on the flow (`--smooth`, 0.05) keeps the garment from tearing. Apple's GPU has no GridSample backward pass, so local runs set `PYTORCH_ENABLE_MPS_FALLBACK=1` (that step on the CPU); CUDA needs nothing. In Chrome on WebGPU the warp costs about 1 ms a frame (26.5 against 25.6 ms, measured with the collector running).
+- **Sharpness** (reported with every held-out check): the output's fine detail inside the garment against the teacher's, 1 = as sharp. L1 alone rewards a blurred average, so a model must beat `l1_mirror` **and** stay near 1 here.
 - AdamW, learning rate 2e-3 with warm-up and cosine decay, gradient clipping.
 
 **Checked 2026-11-28 on the 3 pairs then finished:** on the M1 GPU the network learns them (L1 0.063 → 0.034 in 600 steps, about a minute: memorising, not yet generalising). The perceptual loss and the export work. The joined Kaggle script runs in a dry run. The exported model runs in 17.4 ms on WebGPU in Chrome, as the speed test predicted.
 
-**Training on this Mac instead of Kaggle:** `zsh ml/live-render/train_local.sh [min-pairs=600] [steps=6000]` waits until enough teacher photos exist, then prepares and trains on the Mac's GPU (sharing it with the data collector meanwhile).
+**First real run (Kaggle T4, 2026-11-30, 302 pairs: 257 trained, 45 held out, 20,000 steps, in-place model):** held-out L1 0.066 against the mirror's 0.092, plateauing after about 10,000 steps. But the garment came out blurred: buttons, collars and embroidery smeared (sharpness **0.38**; the mirror's overlay 1.19). The in-place model can only recolour where it stands, so detail the teacher puts elsewhere gets averaged away. Not shipped; this led to the warp model.
+
+**Training on this Mac instead of Kaggle:** `zsh ml/live-render/train_local.sh [min-pairs=600] [steps=6000]` waits until enough teacher photos exist, then prepares and trains on the Mac's GPU. Don't run it alongside the data collector: on 2026-11-30 the two together ran the 8 GB Mac's GPU out of memory, the teacher's try-ons timed out and the training crashed (a Metal internal error).
 
 ## Step 4: in the shop
 

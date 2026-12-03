@@ -6,10 +6,10 @@
   3. waits, then downloads what it made (the weights, the browser's ONNX file, samples, the log) to
      ~/.cache/clothseeker/live-render/runs/<time>/.
 
-Needs a Kaggle account and its API token in ~/.kaggle/kaggle.json (kaggle.com -> Settings -> API ->
-Create New Token; keep it private, never in the repo). The data is AI-generated people only.
+Needs a Kaggle account and its API token in ~/.kaggle/access_token (kaggle.com -> Settings -> API ->
+Generate New Token) or a legacy ~/.kaggle/kaggle.json; keep it private (chmod 600), never in the repo. The data is AI-generated people only.
 
-  python ml/live-render/kaggle_train.py [--steps 20000] [--perceptual 0.1] [--dry-run]
+  python ml/live-render/kaggle_train.py [--steps 20000] [--perceptual 0.1] [--in-place] [--dry-run]
 
 --dry-run builds the script and runs it here for a few steps instead (checks it before using GPU time).
 """
@@ -32,12 +32,28 @@ KAGGLE = str(Path(sys.executable).parent / "kaggle")
 
 # Prepended to the joined script: finds the data wherever Kaggle mounts it, installs what its image lacks.
 HEADER = '''
-import glob, subprocess, sys
+import glob, os, subprocess, sys
+import torch
+if not ARGS_DATA and not torch.cuda.is_available():
+    # Kaggle gives GPUs (and internet) only to phone-verified accounts; on the CPU a run would take days.
+    raise SystemExit("no GPU: verify the Kaggle account's phone number (kaggle.com -> Settings), then run again")
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "onnx==1.17.0"], check=False)
-_crops = sorted(glob.glob("/kaggle/input/**/crops", recursive=True)) if not ARGS_DATA else [ARGS_DATA + "/crops"]
-if not _crops:
-    raise SystemExit("no crops folder in the dataset")
-sys.argv = [sys.argv[0], "--data", _crops[0][: -len("/crops")], "--out", ARGS_OUT] + ARGS_TRAIN
+if ARGS_DATA:
+    _data = ARGS_DATA
+else:
+    # Kaggle unpacks the uploaded crops.zip at the dataset's root or in a crops/ folder: accept either.
+    _npz = sorted(glob.glob("/kaggle/input/**/*.npz", recursive=True))
+    if not _npz:
+        raise SystemExit("no crops in the dataset")
+    _found = os.path.dirname(_npz[0])
+    if os.path.basename(_found) == "crops":
+        _data = os.path.dirname(_found)
+    else:
+        _data = "/tmp/live-render-data"  # outside /kaggle/working, so the crops aren't copied into the output
+        os.makedirs(_data, exist_ok=True)
+        if not os.path.exists(_data + "/crops"):
+            os.symlink(_found, _data + "/crops")
+sys.argv = [sys.argv[0], "--data", _data, "--out", ARGS_OUT] + ARGS_TRAIN
 '''
 
 
@@ -47,10 +63,21 @@ def run(*args: str, capture: bool = False) -> str:
 
 
 def username() -> str:
-    token = Path.home() / ".kaggle/kaggle.json"
-    if not token.exists():
-        raise SystemExit("Kaggle token missing: kaggle.com -> Settings -> API -> Create New Token, then move kaggle.json to ~/.kaggle/ (chmod 600)")
-    return json.loads(token.read_text())["username"]
+    legacy = Path.home() / ".kaggle/kaggle.json"
+    if legacy.exists():
+        return json.loads(legacy.read_text())["username"]
+    # A new-style API token (~/.kaggle/access_token or KAGGLE_API_TOKEN) holds no username: the CLI looks it up.
+    if (Path.home() / ".kaggle/access_token").exists() or os.environ.get("KAGGLE_API_TOKEN"):
+        for line in run("config", "view", capture=True).splitlines():
+            if line.strip().startswith("- username:"):
+                name = line.split(":", 1)[1].strip()
+                if name and name != "None":
+                    return name
+        raise SystemExit("Kaggle token not accepted: generate a new one at kaggle.com -> Settings -> API")
+    raise SystemExit(
+        "Kaggle token missing: kaggle.com -> Settings -> API -> Generate New Token, save it to ~/.kaggle/access_token"
+        " (chmod 600); or a legacy kaggle.json in ~/.kaggle/"
+    )
 
 
 def joined_script(data: str, out: str, train_args: list[str]) -> str:
@@ -67,9 +94,12 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=20000)
     parser.add_argument("--perceptual", type=float, default=0.1)
     parser.add_argument("--batch", type=int, default=32)
+    parser.add_argument("--in-place", action="store_true", help="the first, repainting model instead of the warp model")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     train_args = ["--steps", str(args.steps), "--perceptual", str(args.perceptual), "--batch", str(args.batch), "--export"]
+    if not args.in_place:
+        train_args.append("--warp")
     crops = DATA / "crops"
     pairs = len(list(crops.glob("*.npz")))
     if pairs == 0:
@@ -80,9 +110,10 @@ def main() -> None:
         shutil.rmtree(out, ignore_errors=True)
         script = out.parent / "dry-run.py"
         script.parent.mkdir(parents=True, exist_ok=True)
-        short = ["--steps", "20", "--every", "10", "--batch", "2", "--perceptual", str(args.perceptual), "--export"]
+        short = ["--steps", "20", "--every", "10", "--batch", "2", "--perceptual", str(args.perceptual), "--export"] + (["--warp"] if "--warp" in train_args else [])
         script.write_text(joined_script(str(DATA), str(out), short))
-        subprocess.run([sys.executable, str(script)], check=True)
+        # Apple's GPU can't train through the warp's GridSample: PyTorch runs that one step on the CPU instead.
+        subprocess.run([sys.executable, str(script)], check=True, env={**os.environ, "PYTORCH_ENABLE_MPS_FALLBACK": "1"})
         print(json.dumps({"msg": "kaggle.dry_run_ok", "out": str(out)}))
         return
 
@@ -127,14 +158,22 @@ def main() -> None:
     # 3. Wait, then fetch what it made.
     while True:
         time.sleep(120)
-        status = run("kernels", "status", metadata["id"], capture=True).lower()
+        try:
+            status = run("kernels", "status", metadata["id"], capture=True).lower()
+        except subprocess.CalledProcessError:
+            continue  # the network dropped (the Mac slept, Wi-Fi): ask again next time
+        if "kernelworkerstatus." not in status:
+            continue
         print(json.dumps({"msg": "kaggle.status", "status": status.strip()[-80:]}), flush=True)
         if "complete" in status or "error" in status or "cancel" in status:
             break
     out = CACHE / "runs" / time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
     run("kernels", "output", metadata["id"], "-p", str(out))
-    print(json.dumps({"msg": "kaggle.done", "ok": "complete" in status, "out": str(out)}))
+    ok = "complete" in status
+    print(json.dumps({"msg": "kaggle.done", "ok": ok, "out": str(out)}))
+    if not ok:
+        raise SystemExit(f"the Kaggle run failed: see the log in {out}")
 
 
 if __name__ == "__main__":

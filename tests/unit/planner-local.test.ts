@@ -101,6 +101,7 @@ describe("LocalPlanner", () => {
     constraints: planConstraints(TEMPLATE, "Test dress"),
     current: summarizeSpec(validSpec()),
     reference: null,
+    alreadyShown: [],
     seed: "a".repeat(64),
   });
 
@@ -179,7 +180,7 @@ describe("FallbackPlanner", () => {
     };
     return { name: "hosted", detectBrandLogos: fail, planDesign: fail, matchDress: fail, readGarment: fail };
   };
-  const plan = async (): Promise<PlanRequest> => ({ instruction: "x", images: [], constraints: planConstraints(TEMPLATE, "Test dress"), current: summarizeSpec(validSpec()), reference: null, seed: "a".repeat(64) });
+  const plan = async (): Promise<PlanRequest> => ({ instruction: "x", images: [], constraints: planConstraints(TEMPLATE, "Test dress"), current: summarizeSpec(validSpec()), reference: null, alreadyShown: [], seed: "a".repeat(64) });
 
   it("uses the hosted planner while it answers", async () => {
     const hosted = answering("hosted", { from: "hosted" });

@@ -24,6 +24,7 @@ const request: PlanRequest = {
   constraints: planConstraints(TEMPLATE, "Test dress"),
   current: summarizeSpec(validSpec()),
   reference: null,
+  alreadyShown: [],
   seed: "a".repeat(64),
 };
 
@@ -81,12 +82,30 @@ describe("GeminiPlanner", () => {
     expect(JSON.stringify(body.contents)).toContain('"inlineData":{"mimeType":"image/webp"');
   });
 
+  it("on 'Generate again', shows the planner what it already suggested and answers less predictably", async () => {
+    const { fetchImpl, calls } = mockFetch(() => geminiReply({ variations: [] }));
+    const planner = new GeminiPlanner({ apiKey: "test-key-0123456789abcdef", model: "gemini-3.8-flash", fetch: fetchImpl });
+    const shown = summarizeSpec(validSpec());
+    await planner.planDesign(request, signal);
+    await planner.planDesign({ ...request, alreadyShown: [shown] }, signal);
+    const [first, again] = calls.map((call) => bodyOf(call.init));
+    expect(JSON.stringify(first?.generationConfig)).toContain('"temperature":0.6');
+    expect(JSON.stringify(again?.generationConfig)).toContain('"temperature":1');
+    const sent = (body: unknown) => {
+      const text = z.object({ contents: z.array(z.object({ parts: z.array(z.object({ text: z.string().optional() })) })) }).parse(body).contents[0]?.parts[0]?.text ?? "";
+      return z.object({ alreadyShown: z.array(z.unknown()) }).parse(JSON.parse(text.slice(text.indexOf("{"))));
+    };
+    expect(sent(first)).toMatchObject({ alreadyShown: [] });
+    expect(sent(again)).toMatchObject({ alreadyShown: [shown] });
+    expect(JSON.stringify(again?.systemInstruction)).toContain("clearly different from every design in `alreadyShown`");
+  });
+
   it("restricts the schema to the template's vocabulary", () => {
     const schema = JSON.stringify(planResponseSchema(request.constraints));
     expect(schema).toContain('"enum":["straps","bodice","skirt"]');
     expect(schema).not.toContain("lining");
     expect(schema).toContain('"#1f6f50"');
-    expect(schema).toContain('"minItems":4');
+    expect(schema).toContain('"minItems":2');
     // Decorations, areas and positions come from the template; nothing forces a style or colour change.
     expect(schema).toContain('"enum":["star","heart","flower","bow","sparkle","butterfly","leaf","moon"]');
     expect(schema).toContain('"enum":["front-chest","front-skirt","back-upper"]');

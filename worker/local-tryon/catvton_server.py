@@ -23,6 +23,7 @@ lets it finish in 8 steps instead of 20 or more. They're added when a request as
 out again when one asks for another sampler.
 """
 
+import copy
 import json
 import math
 import os
@@ -40,6 +41,8 @@ WEIGHTS = sys.argv[1]
 DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
 DTYPE = torch.float16 if DEVICE == "mps" else torch.float32
 GUIDANCE = 2.5
+VAE_ON_GPU = DEVICE == "mps"  # see `Pictures`
+VAE_MEMORY = 0.7  # the GPU memory cap while the VAE works, as a share of what macOS recommends (see `Pictures`)
 ATTENTION_WEIGHTS = "CatVTON/dresscode-16k-512/attention/model.safetensors"  # trained at 512x384, the size we run at
 FEW_STEP_WEIGHTS = "lcm-lora-sdv1-5/pytorch_lora_weights.safetensors"
 
@@ -77,7 +80,6 @@ def load():
     if len(state) != 80:
         raise ValueError("unexpected attention weights")
     unet = unet.to(DEVICE).eval()
-    # The image encoder/decoder runs on the CPU: on the GPU it needs over 1 GB of scratch memory.
     vae = AutoencoderKL.from_pretrained(os.path.join(WEIGHTS, "sd-vae-ft-mse"), torch_dtype=torch.float32, use_safetensors=True).eval()
     scheduler = DDIMScheduler.from_pretrained(os.path.join(WEIGHTS, "stable-diffusion-inpainting"), subfolder="scheduler")
     return unet, vae, scheduler
@@ -126,6 +128,65 @@ class FewSteps:
         self.on = on
 
 
+class Pictures:
+    """The image encoder/decoder (VAE). On Apple's GPU in half precision (2026-12-01): on the CPU it took about 19 s of
+    each try-on, on the GPU about 4. Its copy goes onto the GPU only while it works and back to the CPU afterwards,
+    so the UNet's steps keep all the memory they had. A whole picture needs about 1.35 GB of scratch, more than the
+    memory cap (`PYTORCH_MPS_HIGH_WATERMARK_RATIO`) leaves beside the UNet's weights, so the cap is raised to
+    `VAE_MEMORY` for those few seconds only, while the UNet is idle (the CPU path used as much memory itself, in
+    float32). Tiles would have fitted under the cap, but they changed the picture: tiled encoding broke the garment.
+    If the GPU still runs out, or half precision overflows, the CPU's float32 copy does the work."""
+
+    def __init__(self, vae):
+        self.cpu = vae
+        self.gpu = copy.deepcopy(vae).to(dtype=DTYPE) if VAE_ON_GPU else None
+        cap = os.environ.get("PYTORCH_MPS_HIGH_WATERMARK_RATIO")
+        self.cap = float(cap) if cap else None
+
+    def _run(self, work):
+        if self.gpu is not None:
+            torch.mps.empty_cache()  # what the UNet's last step left cached
+            if self.cap is not None:
+                torch.mps.set_per_process_memory_fraction(max(self.cap, VAE_MEMORY))
+            try:
+                return work(self.gpu.to(DEVICE))
+            except RuntimeError as error:
+                if "out of memory" not in str(error):
+                    raise
+            except FloatingPointError:
+                pass
+            finally:
+                self.gpu.to("cpu")
+                torch.mps.empty_cache()
+                if self.cap is not None:
+                    torch.mps.set_per_process_memory_fraction(self.cap)
+        return work(self.cpu)
+
+    def encode(self, x, generator):
+        """Pixels (-1..1, on the CPU) to latents on DEVICE."""
+        state = generator.get_state()
+
+        def work(vae):
+            generator.set_state(state)  # a retry on the CPU draws the same noise
+            latents = vae.encode(x.to(vae.device, vae.dtype)).latent_dist.sample(generator=generator).float()
+            if not torch.isfinite(latents).all():
+                raise FloatingPointError("non-finite latents")
+            return (latents * vae.config.scaling_factor).to(DEVICE)
+
+        return self._run(work)
+
+    def decode(self, latents):
+        """Latents to pixels (-1..1), float32 on the CPU."""
+
+        def work(vae):
+            image = vae.decode((latents / vae.config.scaling_factor).to(vae.device, vae.dtype)).sample.float().cpu()
+            if not torch.isfinite(image).all():
+                raise FloatingPointError("non-finite picture")
+            return image
+
+        return self._run(work)
+
+
 def picture(path, size, mode):
     image = Image.open(path)
     image.load()
@@ -133,7 +194,7 @@ def picture(path, size, mode):
 
 
 @torch.no_grad()
-def try_on(unet, vae, scheduler, few_steps, request):
+def try_on(unet, pictures, scheduler, few_steps, request):
     size = (request["width"], request["height"])
     person = picture(request["person"], size, "RGB")
     mask = picture(request["mask"], size, "L")
@@ -143,7 +204,7 @@ def try_on(unet, vae, scheduler, few_steps, request):
         return torch.from_numpy(np.asarray(image, dtype=np.float32) / 127.5 - 1).permute(2, 0, 1)[None]
 
     def encode(x):
-        return (vae.encode(x).latent_dist.sample(generator=generator) * vae.config.scaling_factor).to(DEVICE)
+        return pictures.encode(x, generator)
 
     generator = torch.Generator("cpu").manual_seed(request["seed"])
     keep = torch.from_numpy((np.asarray(mask, dtype=np.float32) >= 128).astype(np.float32))[None, None]
@@ -181,7 +242,8 @@ def try_on(unet, vae, scheduler, few_steps, request):
         x = sampler.scale_model_input(latents, t)
         with_garment = predict(x, t, inputs[2])
         if index < guided:
-            # One pass at a time, with then without the garment: half the memory of a batch of two.
+            # One pass at a time, with then without the garment: a batch of two was slower on the M1 (and
+            # took 1 GB more).
             without = predict(x, t, inputs[1])
             noise = without + guidance * (with_garment - without)
         else:
@@ -195,7 +257,7 @@ def try_on(unet, vae, scheduler, few_steps, request):
     if not torch.isfinite(latents).all():
         raise FloatingPointError("non-finite result")
     latents = latents.split(latents.shape[-2] // 2, dim=-2)[0]
-    image = vae.decode((latents / vae.config.scaling_factor).float().cpu()).sample
+    image = pictures.decode(latents)
     image = ((image[0].clamp(-1, 1) + 1) * 127.5).permute(1, 2, 0).round().byte().numpy()
     Image.fromarray(image).save(request["out"], format="PNG")
 
@@ -227,6 +289,7 @@ def reply(message):
 
 def main():
     unet, vae, scheduler = load()
+    pictures = Pictures(vae)
     few_steps = FewSteps(unet)
     reply({"ready": True, "device": DEVICE})
     for line in sys.stdin:
@@ -239,7 +302,7 @@ def main():
             continue
         start = time.time()
         try:
-            try_on(unet, vae, scheduler, few_steps, request)
+            try_on(unet, pictures, scheduler, few_steps, request)
             reply({"id": request["id"], "ok": True, "ms": round((time.time() - start) * 1000)})
         except RuntimeError as error:
             reply({"id": request["id"], "ok": False, "error": "OUT_OF_MEMORY" if "out of memory" in str(error) else "FAILED"})

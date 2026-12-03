@@ -194,7 +194,7 @@ describe("running AI jobs", () => {
 
     const status = await getJobStatus(db, storage, customer, queued.jobId);
     if (status.state !== "done") throw new Error(`expected done, got ${status.state}`);
-    expect(status.round.options).toHaveLength(4);
+    expect(status.round.options).toHaveLength(2);
     expect(status.round.options.every((o) => o.previewUrl?.startsWith("memory://design-assets/"))).toBe(true);
 
     const round = await db.aIRound.findUniqueOrThrow({ where: { id: status.round.id } });
@@ -428,15 +428,15 @@ describe("using results", () => {
     const { spec } = await customizableProduct();
     const { round, designId } = await finishedRound(customer, spec);
 
-    const picked = await pickOption(db, storage, customer, { roundId: round.id, optionIndex: 2 });
+    const picked = await pickOption(db, storage, customer, { roundId: round.id, optionIndex: 1 });
     expect(picked.spec.productId).toBe(spec.productId);
     expect(picked.price.totalMinor).toBeGreaterThan(0);
     const motif = picked.spec.layers.find((l) => l.kind === "image");
     if (motif?.kind === "image") {
       expect(picked.imageUrls[motif.image.assetKey]).toMatch(/^memory:\/\//);
     }
-    expect((await listRounds(db, storage, customer, designId))[0]?.chosenIndex).toBe(2);
-    await expectAiError(pickOption(db, storage, customer, { roundId: round.id, optionIndex: 3 + 1 }), "NOT_FOUND");
+    expect((await listRounds(db, storage, customer, designId))[0]?.chosenIndex).toBe(1);
+    await expectAiError(pickOption(db, storage, customer, { roundId: round.id, optionIndex: 2 }), "NOT_FOUND");
   });
 
   it("a follow-up sends the referenced option to the planner", async () => {
@@ -452,6 +452,28 @@ describe("using results", () => {
     const stored = storedOptionsSchema.parse((await db.aIRound.findUniqueOrThrow({ where: { id: round.id } })).options)[1];
     expect(followUp?.reference?.parts).toEqual(Object.entries(parseDesignSpec(stored?.spec).parts).map(([regionId, part]) => ({ regionId, color: part.color, pattern: part.pattern ?? null })));
     expect(await db.aIRound.count()).toBe(2);
+  });
+
+  it("'Generate again' shows the planner the ideas already offered for the same words, so it doesn't repeat them", async () => {
+    const customer = await createUser();
+    const { spec } = await customizableProduct();
+    const planner = new SpyPlanner();
+    const { designId } = await finishedRound(customer, spec, planner);
+    expect(planner.requests[0]?.alreadyShown).toEqual([]);
+
+    await request(customer, spec, { designId, instruction: "Make it evening-ready in emerald", again: true });
+    await processNextJob(deps({ planner }));
+    const shownOnce = planner.requests[1]?.alreadyShown ?? [];
+    expect(shownOnce).toHaveLength(2);
+
+    // The next "again" sees both earlier rounds (newest first); other words start fresh.
+    await request(customer, spec, { designId, instruction: "make it  EVENING-ready in emerald", again: true });
+    await processNextJob(deps({ planner }));
+    expect(planner.requests[2]?.alreadyShown).toHaveLength(4);
+    expect(planner.requests[2]?.alreadyShown.slice(2)).toEqual(shownOnce);
+    await request(customer, spec, { designId, instruction: "Pastel florals on the skirt", again: true });
+    await processNextJob(deps({ planner }));
+    expect(planner.requests[3]?.alreadyShown).toEqual([]);
   });
 
   it("other customers can't poll, list, pick or reference a round", async () => {

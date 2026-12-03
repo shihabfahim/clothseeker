@@ -54,7 +54,7 @@ export const dressMatchPayloadSchema = z.object({
 export type DressMatchPayload = z.infer<typeof dressMatchPayloadSchema>;
 
 /** How many renderings of a drawing are made at a time, to pick the closest from. */
-export const SKETCH_RENDERS = 3;
+export const SKETCH_RENDERS = 2; // two to pick from (2026-12-01): each one is a full picture from the renderer
 
 /** What a "sketch" job made: the renderings' storage keys (the customer's own sketch-renders/). */
 export const sketchRendersResultSchema = z.object({ renders: z.array(key).min(1).max(SKETCH_RENDERS) });

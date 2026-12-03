@@ -38,7 +38,7 @@ const WAITING: Record<PhotoChoice, string> = {
   closest: "Matching your photo to our dresses…",
 };
 const WAITING_SKETCH = {
-  render: "Drawing three realistic versions of your sketch… (under a minute)",
+  render: "Drawing two realistic versions of your sketch… (under a minute)",
   build: "Getting your own dress ready from the picture you picked…",
 };
 
@@ -59,7 +59,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
   // The upload is a drawing: an AI makes it into a realistic picture first; `note` says what it's made of.
   const [sketch, setSketch] = useState(false);
   const [note, setNote] = useState("");
-  // Which set of pictures of the drawing ("show me three more" asks for the next).
+  // Which set of pictures of the drawing ("show me two more" asks for the next).
   const [round, setRound] = useState(0);
   const [choice, setChoice] = useState<PhotoChoice>("exact");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -167,7 +167,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
     startTransition(async () => handle(await startFromPhotoAction(photoKey, picked, garmentType, sketch), "photo", picked));
   }
 
-  /** "Show me three more": the next set of pictures of the drawing. */
+  /** "show me two more": the next set of pictures of the drawing. */
   function renderMore() {
     if (!photoKey || phase.kind !== "pick") return;
     const next = round + 1;
@@ -254,7 +254,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
                 />
                 <span>
                   This is a drawing or sketch
-                  <span className="block text-xs text-muted-foreground">Our AI draws three realistic versions of the {noun}; you pick the one closest to your sketch, then customise it and try it on.</span>
+                  <span className="block text-xs text-muted-foreground">Our AI draws two realistic versions of the {noun}; you pick the one closest to your sketch, then customise it and try it on.</span>
                 </span>
               </label>
               {sketch && (
@@ -298,7 +298,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
           {phase.kind === "pick" && (
             <div className="flex flex-col gap-3" data-testid="sketch-renders">
               <p className="text-sm font-medium">Which is closest to your drawing?</p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {phase.renders.map((render, i) => (
                   <button
                     key={render.key}
@@ -316,7 +316,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
                 ))}
               </div>
               <Button variant="outline" className="self-start" disabled={busy} onClick={renderMore}>
-                None of these: show me three more
+                None of these: show me two more
               </Button>
             </div>
           )}
@@ -326,7 +326,7 @@ export function StartForms({ signedIn, photoOnly = false, path = "/design/start"
         {!photoOnly && (
           <section className="flex flex-col gap-3 rounded-2xl border bg-card p-5" data-testid="start-description">
             <h2 className="font-medium">From a description</h2>
-            <p className="text-sm text-muted-foreground">Describe the dress. We pick the best match and the AI design box suggests four ideas (uses one of today&apos;s AI rounds).</p>
+            <p className="text-sm text-muted-foreground">Describe the dress. We pick the best match and the AI design box suggests two ideas (uses one of today&apos;s AI rounds).</p>
             <textarea
               aria-label="Describe the dress"
               value={description}

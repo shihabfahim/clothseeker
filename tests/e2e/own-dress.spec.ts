@@ -35,7 +35,7 @@ test("the upload page offers just the dress photo, and signed-out visitors sign 
 });
 
 test.describe("@supabase your own dress", () => {
-  test("from a drawing: three realistic versions to pick from, and the picked one is the customer's own dress", async ({ page }) => {
+  test("from a drawing: two realistic versions to pick from, and the picked one is the customer's own dress", async ({ page }) => {
     test.setTimeout(150_000);
     await signUpFreshCustomer(page);
     await page.goto("/design/upload");
@@ -45,12 +45,12 @@ test.describe("@supabase your own dress", () => {
     await choices.getByTestId("is-sketch").check();
     await choices.getByLabel("What should it be made of?").fill("Red silk with a gold hem");
     await choices.getByRole("button", { name: /^Make this exact garment/ }).click();
-    await expect(page.getByTestId("start-waiting")).toContainText("three realistic versions");
+    await expect(page.getByTestId("start-waiting")).toContainText("two realistic versions");
     const renders = page.getByTestId("sketch-renders");
-    await expect(renders.getByRole("button", { name: /^Use version/ })).toHaveCount(3, { timeout: 60_000 });
-    // None quite right: three more, then pick one.
-    await renders.getByRole("button", { name: "None of these: show me three more" }).click();
-    await expect(renders.getByRole("button", { name: /^Use version/ })).toHaveCount(3, { timeout: 60_000 });
+    await expect(renders.getByRole("button", { name: /^Use version/ })).toHaveCount(2, { timeout: 60_000 });
+    // None quite right: two more, then pick one.
+    await renders.getByRole("button", { name: "None of these: show me two more" }).click();
+    await expect(renders.getByRole("button", { name: /^Use version/ })).toHaveCount(2, { timeout: 60_000 });
     await renders.getByRole("button", { name: "Use version 2" }).click();
     await expect(page).toHaveURL(/\/customize\/[0-9a-f-]{36}\?design=[0-9a-f-]{36}/, { timeout: 60_000 });
     await expect(page.getByTestId("own-dress-price")).toHaveText("Made to order from your drawing: the ClothSeeker team prices it.");
@@ -85,15 +85,15 @@ test.describe("@supabase your own dress", () => {
     await expect(page.getByTestId("quote-status")).toHaveText("Waiting for our reply");
   });
 
-  test("customise this dress with AI ideas: four options on your own dress, pick one", async ({ page }) => {
+  test("customise this dress with AI ideas: two options on your own dress, pick one", async ({ page }) => {
     test.setTimeout(120_000);
     await signUpFreshCustomer(page);
     await uploadAndChoose(page, /^Customize this garment/);
     await openDesignTab(page, "AI ideas");
     const box = page.getByTestId("ai-box");
     await box.getByLabel("Describe your idea").fill("Make it emerald with a gold border");
-    await box.getByRole("button", { name: "Generate 4 ideas" }).click();
-    await expect(box.getByTestId("ai-option")).toHaveCount(4, { timeout: 30_000 });
+    await box.getByRole("button", { name: "Generate 2 ideas" }).click();
+    await expect(box.getByTestId("ai-option")).toHaveCount(2, { timeout: 30_000 });
     await box.getByRole("button", { name: "Pick option 1" }).click();
     await expect(page.getByRole("status")).toContainText("Applied option 1");
     // Still your own dress, priced by the team.
