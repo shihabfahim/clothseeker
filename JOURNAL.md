@@ -1,8 +1,8 @@
 # ClothSeeker project journal
 
 The updates to the project: what changed, when, and who did it. Each update has a short summary and a
-dated log of the steps in it. The name on an update is whoever wrote its commits in the git history
-(`git log --author=…`); a log line names anyone else who added to it.
+dated log of the steps in it. The names are agreed by the team; a log line names anyone else who added
+to an update.
 
 **Adding to it:** when you finish a piece of work, add a dated line to the log of the update it belongs to,
 or start a new update at the top (title, dates, your name, a summary of one to four points).
@@ -23,7 +23,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-12-07 — On a 16 GB Mac: local try-on about 17 s, 3D view about 6 s with a finer mesh.
 - 2026-12-08 — PR #4 merged into `main`.
 
-### CI fix, team journal and one main branch — 2026-12-07 — Tonmoy Biswas
+### CI fix, team journal and one main branch — 2026-12-07 — Md Shihab Uddin
 
 - CI had failed since 2026-11-27 because one garment-picture test took longer than 5 s on GitHub's machines; unit tests now get 15 s.
 - Added this journal and merged PR #3; the side branch was deleted, so all work is on `main`.
@@ -44,7 +44,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-12-07 — Back drawn from the front picture, fitted onto the front's size and parts, and checked; two tries, then the mirrored back.
 - 2026-12-07 — Drawings showed a mannequin whenever the instruction mentioned one; it no longer does, and 4 of 4 test drawings came out clean.
 
-### Faster AI and better garment cut-outs — 2026-12-04 — Tonmoy Biswas
+### Faster AI and better garment cut-outs — 2026-12-04 — Md Shihab Uddin
 
 - AI design box gives 2 ideas a round; "Generate again" gives genuinely different ideas.
 - Waiting screens say "AI studio offline" within about 15 s when the AI worker isn't running.
@@ -92,7 +92,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-11-17 — Live mirror follows the body better (RTMPose, MODNet outline).
 - 2026-11-24 — Uploaded garments get a back view; steadier live mirror. README (Supabase CLI, contributors) and `.env.example` updated, PRs #1 and #2 merged (Md Shihab Uddin).
 
-### Upload your own dress — 2026-11-02 to 2026-11-08 — Tonmoy Biswas
+### Upload your own dress — 2026-11-02 to 2026-11-08 — Md Shihab Uddin
 
 - Customers upload a photo of a garment and have it made exactly, or customise it; priced by the team through a quote.
 - The AI reads the photo (type, parts, colours, style) and the garment is shown on a studio backdrop.
@@ -115,7 +115,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-10-30 — Live mirror with the real garment; decorations: second colour, outline, mirror, curved borders, taken from another dress, and finishes.
 - 2026-11-01 — Live mirror garments wrap the body, move with it and hide the person's own clothes.
 
-### Realistic design screen and men's garments — 2026-10-23 to 2026-10-26 — Tonmoy Biswas
+### Realistic design screen and men's garments — 2026-10-23 to 2026-10-26 — Md Shihab Uddin
 
 - Design on the real garment photo, with AI style pictures; prints follow folds and shading.
 - Garment types (dresses, shirts, panjabis) and Women's/Men's sections.
