@@ -359,6 +359,7 @@ describe("local planner setup", () => {
       CLOUDFLARE_SKETCH_MODEL: "@cf/black-forest-labs/flux-2-klein-4b",
       MODEL3D_PROVIDER: "fake" as const,
       GARMENT_CUTOUT_PROVIDER: "colour" as const,
+      GARMENT_BACK_PROVIDER: "mirror" as const,
     };
     expect(() => getAiProviders(env)).toThrow(/pnpm llm:setup/);
   });

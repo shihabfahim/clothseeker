@@ -176,6 +176,17 @@ export interface GarmentCutoutProvider {
 }
 
 /**
+ * Draws the back of a customer's own garment from its front picture (lib/garment-photo/drawn-back.ts),
+ * instead of the front mirrored. Its answer is untrusted and only used when it matches the front.
+ */
+export interface GarmentBackProvider {
+  readonly name: string;
+  /** A picture of the garment's back, or null when there is none (refused, no allowance left). `variant` picks another drawing. */
+  drawBack(front: ProviderImage, signal: AbortSignal, variant: number): Promise<Buffer | null>;
+}
+
+/**
+ * `garmentBack` is optional: without it, a customer's own garment's back is its front mirrored.
  * `garmentCutout` is optional: without it, customers' own garments are cut out by colour.
  * `garmentShot` is optional: without it, customers' own garments are cut out of their photos as they are.
  * Without `sketch`, a customer's drawing can't become a garment (the job fails with SKETCH_NOT_RENDERED).
@@ -190,4 +201,5 @@ export type AiProviders = {
   sketch?: SketchRenderer;
   garmentModel?: GarmentModelProvider;
   garmentCutout?: GarmentCutoutProvider;
+  garmentBack?: GarmentBackProvider;
 };

@@ -43,7 +43,7 @@ This replaces the original marketplace brief (decided 2026-10-06): seller onboar
 | Design canvas | Fabric.js |
 | AI abstraction | Provider interfaces in `lib/ai/` |
 | PlannerProvider | Gemini free tier: text/images, structured JSON, dress matching, brand-logo checking. An open model on the worker's own machine (Qwen3.5-4B in llama.cpp) can stand in when Gemini can't answer, or replace it (`PLANNER_FALLBACK=local` / `PLANNER_PROVIDER=local`, approved 2026-11-13) |
-| ImageProvider | Cloudflare Workers AI or Hugging Face. Also turns a customer's drawing into a realistic garment photo (`SketchRenderer`, `SKETCH_PROVIDER`, approved 2026-11-15) |
+| ImageProvider | Cloudflare Workers AI or Hugging Face. Also turns a customer's drawing into a realistic garment photo (`SketchRenderer`, `SKETCH_PROVIDER`, approved 2026-11-15) and draws the back of a customer's own garment from its front (`GarmentBackProvider`, `GARMENT_BACK_PROVIDER`, added 2026-12-04; checked against the front, the mirrored back is the fallback) |
 | TryOnProvider | Public Hugging Face Space/API, or CatVTON on the worker's own machine (`TRYON_PROVIDER=local`, approved 2026-11-02) |
 | GarmentModelProvider | The 3D view: TripoSR on the worker's own machine (`MODEL3D_PROVIDER=local`, added 2026-11-15 when the user asked for the 3D preview); `<model-viewer>` shows it in the browser |
 | GarmentCutoutProvider | Cutting a customer's own garment out of its photo: IS-Net general use on the worker's own machine (`GARMENT_CUTOUT_PROVIDER=local`, `onnxruntime-node`, added 2026-12-01 when the colour rule lost a hoodie's light blue band); the colour rule is the default and the fallback |
@@ -327,7 +327,7 @@ Run everything and fix all errors. Write or update tests for the changed busines
 - The local try-on takes 30–38 seconds on the 8 GB Mac with its default settings (few-step `lcm` and the VAE on the GPU, measured 2026-12-01; about 50 s before the VAE moved; UniPC took 88–111 s, the first DDIM settings 2–2.5 minutes). It competes with the local Supabase stacks for memory; one at a time.
 - The local planner writes about 13 tokens a second on the 8 GB Mac: a design plan takes about 105 s (Gemini: 3–10 s), so it is a stand-in for Gemini, not a replacement for speed. It and the try-on model can't both be loaded; switching costs 10–20 s.
 - The local 3D model takes about 15 s a garment on the 8 GB Mac once loaded (25–30 s for the first), about 3 GB at peak. Its back and sides are invented from the front picture.
-- With `GARMENT_SHOT_PROVIDER=cloudflare` or `SKETCH_PROVIDER=cloudflare`, customers' own garment photos or drawings are sent to Cloudflare Workers AI (off by default). Check its terms and disclose it before real customers use it.
+- With `GARMENT_SHOT_PROVIDER=cloudflare`, `SKETCH_PROVIDER=cloudflare` or `GARMENT_BACK_PROVIDER=cloudflare`, customers' own garment photos, drawings or garment pictures are sent to Cloudflare Workers AI (off by default). Check its terms and disclose it before real customers use it.
 - Free try-on Spaces give a rough preview and a tiny daily GPU allowance shared by the whole store (feasibility results in `docs/developers/try-on.md`). Real traffic needs a paid or self-hosted try-on model.
 
 ## Decided

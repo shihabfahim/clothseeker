@@ -5,6 +5,7 @@ import { GARMENT_TYPES, type GarmentType } from "@/lib/catalog/garment-types";
 import { SIZE_ORDER } from "@/lib/catalog/size-chart";
 import type { PrismaClient } from "@/lib/db/client";
 import { saveDesign } from "@/lib/design/service";
+import type { BackCheck, DrawnBack } from "@/lib/garment-photo/drawn-back";
 import { SegmentationError, type Matte } from "@/lib/garment-photo/segment";
 import { ownDressName, readStyle, type GarmentReading } from "@/lib/own-dress/read";
 import { ownPhotoPicture } from "@/lib/garment-photo/template";
@@ -46,6 +47,8 @@ export type OwnDressInput = {
   sketch?: boolean;
   /** A segmentation model's matte of `photo` (lib/ai GarmentCutoutProvider); null = cut out by colour only. */
   matte?: Matte | null;
+  /** Draws the back from the framed front (lib/ai GarmentBackProvider); without it the back is the front mirrored. */
+  drawBack?: (front: Buffer, attempt: number) => Promise<DrawnBack | null>;
 };
 
 /** The style option labels say what the AI saw ("V-neck"), else "As in your photo". */
@@ -88,7 +91,7 @@ function ownDressConfig(
  * Builds the customer's own dress from their photo: the PRIVATE product, its sizes, its template and a
  * design on it (saved for "exact", a draft otherwise). Throws OwnDressError when no garment is found.
  */
-export async function buildOwnDress(db: PrismaClient, storage: StorageAdapter, input: OwnDressInput): Promise<{ productId: string; designId: string }> {
+export async function buildOwnDress(db: PrismaClient, storage: StorageAdapter, input: OwnDressInput): Promise<{ productId: string; designId: string; backDrawn: boolean; backChecks: (BackCheck | null)[] }> {
   const { reading } = input;
   const type = input.garmentType === "auto" ? (reading?.garmentType ?? "dress") : input.garmentType;
   const groups = templateStyleGroups(defaultTemplateConfig(type));
@@ -106,7 +109,7 @@ export async function buildOwnDress(db: PrismaClient, storage: StorageAdapter, i
   let found = null;
   for (const { within, hints: partHints, matte: withMatte } of attempts) {
     try {
-      const attempt = await ownPhotoPicture(input.photo, type, within, partHints, withMatte);
+      const attempt = await ownPhotoPicture(input.photo, type, within, partHints, withMatte, input.drawBack);
       if (attempt.regions.length > 0) {
         found = attempt;
         break;
@@ -184,7 +187,7 @@ export async function buildOwnDress(db: PrismaClient, storage: StorageAdapter, i
     if (input.exact) {
       const saved = await saveDesign(db, storage, { id: input.customerId, role: "CUSTOMER" }, { spec });
       if (input.sketch) await db.design.update({ where: { id: saved.designId }, data: { referenceIsDrawing: true } });
-      return { productId, designId: saved.designId };
+      return { productId, designId: saved.designId, backDrawn: picture.backDrawn, backChecks: picture.backChecks };
     }
     const design = await db.design.create({
       data: {
@@ -200,7 +203,7 @@ export async function buildOwnDress(db: PrismaClient, storage: StorageAdapter, i
       },
       select: { id: true },
     });
-    return { productId, designId: design.id };
+    return { productId, designId: design.id, backDrawn: picture.backDrawn, backChecks: picture.backChecks };
   } catch (error) {
     // Nothing half-made is left behind: the product (with its sizes, template and designs) and its pictures.
     await db.product.deleteMany({ where: { id: productId, status: "PRIVATE" } }).catch(() => undefined);

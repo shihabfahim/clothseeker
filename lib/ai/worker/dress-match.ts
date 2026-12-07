@@ -177,6 +177,32 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
       deps.log?.("ai.own_dress_no_matte", { jobId: job.id, error: error instanceof Error ? error.name : "unknown" });
     }
   }
+  // The back drawn by an image model from the framed front, when one is set up (a help: refused, failing
+  // or not matching the front, the back is the front mirrored). Its picture is untrusted: re-encoded and
+  // checked like any upload, then cut out with the segmentation model when there is one.
+  const backDrawer = deps.providers.garmentBack;
+  const cutout = deps.providers.garmentCutout;
+  const drawBack = backDrawer
+    ? async (front: Buffer, attempt: number) => {
+        let raw: Buffer | null = null;
+        try {
+          raw = await backDrawer.drawBack({ data: front, mimeType: "image/jpeg" }, signal, attempt);
+        } catch (error) {
+          if (signal.aborted) throw new AiProviderError("job aborted", true, "TIMEOUT");
+          deps.log?.("ai.own_dress_no_back", { jobId: job.id, error: error instanceof Error ? error.name : "unknown" });
+        }
+        if (!raw) return null;
+        let image;
+        try {
+          image = await processImage(raw, "aiInput");
+        } catch (error) {
+          if (error instanceof ImageValidationError) return null;
+          throw error;
+        }
+        const backMatte = cutout ? await cutout.matte(image.data, signal).catch(() => null) : null;
+        return { image: image.data, matte: backMatte };
+      }
+    : undefined;
   let built;
   try {
     built = await buildOwnDress(db, storage, {
@@ -189,6 +215,7 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
       shot,
       sketch,
       matte,
+      drawBack,
     });
   } catch (error) {
     if (error instanceof OwnDressError) throw new AiJobRejected("GARMENT_NOT_FOUND");
@@ -204,7 +231,7 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
     if (finished.count !== 1) {
       throw new LostLease();
     }
-    deps.log?.("ai.start_own_dress", { jobId: job.id, exact: input.own.exact, read: reading !== null, boxed: reading?.box != null, parts: reading?.parts.length ?? 0, shot, sketch, matte: matte !== null });
+    deps.log?.("ai.start_own_dress", { jobId: job.id, exact: input.own.exact, read: reading !== null, boxed: reading?.box != null, parts: reading?.parts.length ?? 0, shot, sketch, matte: matte !== null, backDrawn: built.backDrawn, backChecks: built.backChecks.map((c) => (c ? `${c.overlap.toFixed(2)}/${c.aspectChange.toFixed(2)}/${c.sameColours.toFixed(2)}` : "no-garment")).join(" ") });
   } catch (error) {
     // The dress belongs to this attempt only.
     await removeOwnDress(db, storage, built.productId).catch(() => undefined);

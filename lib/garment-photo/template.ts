@@ -6,6 +6,7 @@ import { MAX_PLACEMENT_AREAS, type PlacementArea } from "@/types/template";
 
 import { alignGarmentPhoto, frameGarmentPhoto, maskPng, PHOTO_HEIGHT, PHOTO_WIDTH, type AlignedPhoto, type PhotoBox } from "./align";
 import { backPicture } from "./back";
+import { drawnBackPicture, type BackCheck, type DrawnBack } from "./drawn-back";
 import { pairName, type PartHint } from "./parts";
 import type { Mask, Matte } from "./segment";
 import type { StyleChoice } from "./style-files";
@@ -71,6 +72,9 @@ function regionId(label: string, taken: Set<string>): string {
   return id;
 }
 
+/** Drawings of the back asked for before the mirrored back is kept (each a call to the image model). */
+const DRAW_BACK_TRIES = 2;
+
 /**
  * A customer's own garment photo (lib/own-dress): the whole garment, cut out onto a studio backdrop and
  * cut into ITS parts (the AI's `hints`: jacket body, inner shirt…), or, without usable hints, into the
@@ -83,8 +87,10 @@ export async function ownPhotoPicture(
   within?: PhotoBox,
   hints?: readonly PartHint[],
   matte?: Matte,
-): Promise<{ image: Buffer; regions: OwnRegion[]; printAreas: PlacementArea[]; back: { image: Buffer; masks: Record<string, Buffer> } }> {
-  const framed = await frameGarmentPhoto(raw, type === "dress" ? "torso" : "shoulders", within, hints, matte);
+  drawBack?: (front: Buffer, attempt: number) => Promise<DrawnBack | null>,
+): Promise<{ image: Buffer; regions: OwnRegion[]; printAreas: PlacementArea[]; back: { image: Buffer; masks: Record<string, Buffer> }; backDrawn: boolean; backChecks: (BackCheck | null)[] }> {
+  const alignBy = type === "dress" ? "torso" : "shoulders";
+  const framed = await frameGarmentPhoto(raw, alignBy, within, hints, matte);
   const taken = new Set<string>();
   let regions: OwnRegion[];
   if (framed.hintedParts && hints) {
@@ -116,7 +122,24 @@ export async function ownPhotoPicture(
       }),
     );
   }
-  const back = await backPicture(framed.image, framed.alpha, regions);
+  // The front mirrored (front-only details painted over); with a drawer, an image model's drawing of the
+  // back replaces it when it matches the front (drawn-back.ts), fitted onto the same parts. Two tries.
+  let back = await backPicture(framed.image, framed.alpha, regions);
+  let backDrawn = false;
+  const backChecks: (BackCheck | null)[] = [];
+  if (drawBack && regions.length > 0) {
+    for (let attempt = 0; attempt < DRAW_BACK_TRIES; attempt += 1) {
+      const drawn = await drawBack(framed.image, attempt);
+      if (!drawn) break;
+      const fitted = await drawnBackPicture(drawn, alignBy, { image: framed.image, alpha: framed.alpha }, back.masks);
+      backChecks.push(fitted.check);
+      if (fitted.picture) {
+        back = { image: fitted.picture.image, masks: fitted.picture.masks };
+        backDrawn = true;
+        break;
+      }
+    }
+  }
   const size = (r: OwnRegion) => r.work.data.reduce((m, v) => m + v, 0);
   const total = regions.reduce((n, r) => n + size(r), 0);
   // Each part big enough to print on gets its own area, the biggest first, within a template's 8 areas.
@@ -134,6 +157,8 @@ export async function ownPhotoPicture(
     regions,
     printAreas,
     back: { image: back.image, masks: Object.fromEntries(back.masks.map((m) => [m.id, m.png])) },
+    backDrawn,
+    backChecks,
   };
 }
 
