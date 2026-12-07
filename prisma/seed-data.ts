@@ -1,4 +1,5 @@
 import type { GarmentType, StyleGroup } from "@/lib/catalog/garment-types";
+import type { MaterialId } from "@/lib/catalog/materials";
 import type { Size } from "@/lib/generated/prisma/enums";
 
 // Demo catalog for ClothSeeker. Prices are whole taka (converted to poisha by the seed).
@@ -24,6 +25,8 @@ export type SeedProduct = {
   customizable: boolean;
   /** Kind of garment (lib/catalog/garment-types.ts); dresses when left out. */
   garmentType?: GarmentType;
+  /** The fabric it's made in (lib/catalog/materials.ts), its template's own fabric; cotton when left out. */
+  material?: MaterialId;
   /**
    * Customizable items: the style its catalogue photo shows, one option id per style group of its
    * garment type's default template. The design screen shows that photo for this style and AI style
@@ -82,6 +85,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     name: "Linen Wrap Dress",
     category: "casual",
     description: "A breathable linen wrap dress with a tie waist and soft A-line skirt. Easy to wear from morning to evening.",
+    material: "linen",
     colors: [C.sage, C.sand, C.inkNavy],
     sizes: ALL_SIZES,
     priceTaka: 3200,
@@ -134,6 +138,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     name: "Ruffle Mini Dress",
     category: "party",
     description: "Playful georgette mini dress with ruffled sleeves and a fitted waist.",
+    material: "georgette",
     colors: [C.rosePink, C.lilac],
     sizes: ALL_SIZES,
     priceTaka: 3950,
@@ -264,6 +269,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     category: "summer",
     garmentType: "shirt",
     description: "Breathable linen shirt with a classic collar and short sleeves for warm days.",
+    material: "linen",
     colors: [C.sand, C.sage, C.navy],
     sizes: ALL_SIZES,
     priceTaka: 2400,

@@ -9,15 +9,13 @@ test.describe("@supabase 3D view", () => {
   test("a ready-made item and a design open in 3D; signed-out visitors are asked to sign in", async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/products/linen-wrap-dress");
-    await page.getByTestId("open-3d-view").click();
-    const view = page.getByTestId("garment-3d-view");
-    await expect(view.getByRole("button", { name: "Sign in" })).toBeVisible();
-    await view.getByRole("button", { name: "Close the 3D view" }).click();
-    await expect(view).toBeHidden();
+    await expect(page.getByRole("link", { name: "Sign in to customize or try it on" })).toBeVisible();
+    await expect(page.getByTestId("open-3d-view")).toHaveCount(0);
 
     await signUpFreshCustomer(page);
     await page.goto("/products/linen-wrap-dress");
     await page.getByTestId("open-3d-view").click();
+    const view = page.getByTestId("garment-3d-view");
     const model = page.getByTestId("garment-3d-model");
     await expect(model).toBeAttached({ timeout: 60_000 });
     // The viewer fetched and drew the model from its signed link.

@@ -14,7 +14,7 @@ export async function fillAddress(page: Page) {
 export async function signInAs(page: Page, email: string, next = "/") {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((u) => u.pathname === next.split("?")[0]);
 }
@@ -28,7 +28,7 @@ export async function signUpFreshCustomer(page: Page): Promise<string> {
   await page.goto("/signup");
   await page.getByLabel("Name").fill("E2E Customer");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("e2e-password-123");
+  await page.getByLabel("Password", { exact: true }).fill("e2e-password-123");
   await page.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL((u) => u.pathname === "/");
   return email;

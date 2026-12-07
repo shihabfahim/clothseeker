@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import type { GarmentType } from "@/lib/catalog/garment-types";
 import type { RoundView } from "@/lib/ai/jobs";
 import { OFFLINE_MESSAGE, OfflineWatch } from "@/lib/ai/offline";
 import type { AiQuota } from "@/lib/ai/quota";
@@ -17,7 +18,14 @@ import { textareaClass } from "@/components/ui/textarea";
 // The AI design box: describe a change (optionally with photos), get two options, pick one or
 // refine it. Work is queued for the worker; this component only polls for the outcome.
 
-const EXAMPLES = ["Pastel florals on the skirt", "Make it evening-ready in emerald", "Like option 2 but darker"];
+/** Ideas to start from, for each kind of garment; the first is the placeholder. */
+const EXAMPLES: Record<GarmentType, readonly string[]> = {
+  dress: ["Pastel florals on the skirt", "Make it evening-ready in emerald", "Airy linen for summer"],
+  shirt: ["Navy linen for summer", 'Add "AK" small on the chest', "A crisp white silk shirt"],
+  panjabi: ["Ivory silk for Eid", "Wine with a gold star on the chest", "Light linen for summer"],
+};
+/** Once there are ideas on screen, a follow-up. */
+const REFINE_EXAMPLE = "Like option 2 but darker";
 const MAX_PHOTOS = 3;
 const POLL_MS = 2000;
 /** Stop polling eventually (3 attempts with timeouts and backoff fit well inside this). */
@@ -28,6 +36,8 @@ type Reference = { roundId: string; optionIndex: number };
 type Phase = { kind: "idle" } | { kind: "waiting"; jobId: string; running: boolean } | { kind: "error"; message: string };
 
 export type AiBoxProps = {
+  /** What kind of garment it is, for the example ideas. */
+  garmentType: GarmentType;
   /** A round already queued for this design (e.g. by "start from a description"): shown as loading. */
   initialJobId?: string | null;
   designId: string | null;
@@ -39,7 +49,7 @@ export type AiBoxProps = {
   onSignIn: () => void;
 };
 
-export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignId, onPick, onSignIn }: AiBoxProps) {
+export function AiBox({ garmentType, initialJobId = null, designId, spec, signedIn, onDesignId, onPick, onSignIn }: AiBoxProps) {
   const [instruction, setInstruction] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
@@ -58,10 +68,12 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
     if (!signedIn || loadedFor.current === designId) {
       return;
     }
-    loadedFor.current = designId;
     let cancelled = false;
     void getAiOverviewAction(designId).then((overview) => {
+      // Marked loaded only once the answer is used: in development React runs this effect twice,
+      // cancelling the first run's answer.
       if (!cancelled) {
+        loadedFor.current = designId;
         setQuota(overview.quota);
         setHistory(overview.rounds);
       }
@@ -228,13 +240,13 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
           value={instruction}
           maxLength={500}
           rows={3}
-          placeholder="e.g. Pastel florals on the skirt"
+          placeholder={`e.g. ${EXAMPLES[garmentType][0]}`}
           onChange={(e) => setInstruction(e.target.value)}
           className={textareaClass}
         />
       </label>
       <div className="flex flex-wrap gap-1.5" aria-label="Example ideas">
-        {EXAMPLES.map((example) => (
+        {[...EXAMPLES[garmentType], ...(round ? [REFINE_EXAMPLE] : [])].map((example) => (
           <button key={example} type="button" onClick={() => setInstruction(example)} className="rounded-full border border-input bg-card px-2.5 py-1 text-xs transition-colors hover:border-foreground/40">
             {example}
           </button>

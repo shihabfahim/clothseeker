@@ -20,7 +20,7 @@ import {
   type JsonSchema,
 } from "./gemini";
 import { providerFetch, type FetchLike } from "./http";
-import { stripNulls, toJsonSchema } from "./json-schema";
+import { describeShape, stripNulls, toJsonSchema } from "./json-schema";
 
 // The planner on our own machine (PLANNER_PROVIDER=local): an open vision-language model in llama.cpp's
 // server (llama-server.ts), so no request or photo leaves the Mac and there's no daily allowance. It
@@ -117,7 +117,7 @@ export class LocalPlanner implements PlannerProvider {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           messages: [
-            { role: "system", content: `${system}\n${COMPACT}` },
+            { role: "system", content: `${system}\nAnswer with JSON of this shape (a key ending in ? may be left out): ${describeShape(schema)}\n${COMPACT}` },
             { role: "user", content },
           ],
           temperature,

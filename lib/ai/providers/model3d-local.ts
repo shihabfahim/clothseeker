@@ -6,6 +6,7 @@ import sharp from "sharp";
 
 import { AiProviderError } from "../errors";
 import type { GarmentModelProvider, ProviderImage } from "../types";
+import { modelProcessEnv, type ModelMemory } from "./machine";
 import type { ModelSlot } from "./model-slot";
 import { PythonModelProcess, type SpawnModel } from "./python-model";
 
@@ -16,6 +17,8 @@ import { PythonModelProcess, type SpawnModel } from "./python-model";
 
 /** Marching-cubes grid: 192 gives about 60 000 vertices (a 1 MB model) in about 6 s on the CPU. */
 export const MESH_RESOLUTION = 192;
+/** A finer grid (TripoSR's own default) for a Mac with room, which makes the mesh on its GPU: smoother edges. */
+export const ROOMY_MESH_RESOLUTION = 256;
 
 /** One model for the process: absolute paths in a private temporary folder. */
 export type LocalModelJob = { picture: string; out: string; resolution: number };
@@ -37,19 +40,22 @@ export type TripoSrOptions = {
   /** Shared with the other big local models: loading this one stops whichever holds the memory. */
   slot?: ModelSlot;
   spawn?: SpawnModel;
+  /** The machine's room for models (lib/ai/providers/machine.ts); "tight" (an 8 GB Mac) unless told. */
+  memory?: ModelMemory;
 };
 
 /** The TripoSR process (worker/local-3d/triposr_server.py). */
 export class TripoSrProcess extends PythonModelProcess<LocalModelJob> implements LocalModelRunner {
-  constructor({ python, weights, source, script, ...rest }: TripoSrOptions) {
+  constructor({ python, weights, source, script, memory = "tight", ...rest }: TripoSrOptions) {
     super({
       ...rest,
       python,
       script: script ?? path.join(process.cwd(), "worker", "local-3d", "triposr_server.py"),
       args: [weights, source],
       label: "local 3D model",
-      // Caps what the Mac's GPU may hold (of its memory), as for the try-on model.
-      env: { PYTORCH_MPS_HIGH_WATERMARK_RATIO: "0.55", PYTORCH_MPS_LOW_WATERMARK_RATIO: "0.45" },
+      // Caps what the Mac's GPU may hold (of its memory), as for the try-on model, and tells the model
+      // how much room it has (triposr_server.py).
+      env: modelProcessEnv(memory),
     });
   }
 }
@@ -57,7 +63,10 @@ export class TripoSrProcess extends PythonModelProcess<LocalModelJob> implements
 export class LocalGarmentModel implements GarmentModelProvider {
   readonly name = "local";
 
-  constructor(private readonly runner: LocalModelRunner) {}
+  constructor(
+    private readonly runner: LocalModelRunner,
+    private readonly resolution: number = MESH_RESOLUTION,
+  ) {}
 
   close(): void {
     this.runner.close();
@@ -70,7 +79,7 @@ export class LocalGarmentModel implements GarmentModelProvider {
       const out = path.join(dir, "model.glb");
       // Re-encoded here (the model reads only a plain RGBA PNG), at most 1024 px.
       await sharp(garment.data).ensureAlpha().resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).png().toFile(picture);
-      await this.runner.run({ picture, out, resolution: MESH_RESOLUTION }, signal);
+      await this.runner.run({ picture, out, resolution: this.resolution }, signal);
       const model = await readFile(out).catch(() => null);
       if (!model) {
         throw new AiProviderError("local 3D model wrote no file", true);

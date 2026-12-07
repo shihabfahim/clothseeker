@@ -3,6 +3,7 @@ import { GARMENT_TYPES, STYLE_GROUP_LABEL } from "@/lib/catalog/garment-types";
 import { styleOptionsFor, templateStyleGroups, type TemplateConfig } from "@/types/template";
 
 import { FINISH_LABEL, FINISH_IDS } from "@/lib/catalog/finishes";
+import { MATERIALS } from "@/lib/catalog/materials";
 
 import { isCutoutKey, layerMotifs } from "./validate";
 
@@ -39,6 +40,17 @@ export function priceDesign(spec: DesignSpec, template: TemplateConfig, basePric
     }
     if (option.addOnPriceMinor > 0) {
       lines.push({ label: `${STYLE_GROUP_LABEL[group]}: ${option.label}`, amountMinor: option.addOnPriceMinor });
+    }
+  }
+
+  // A fabric other than the garment's own costs its extra price.
+  if (spec.material && spec.material !== template.materials.default) {
+    const material = template.materials.options.find((o) => o.id === spec.material);
+    if (!material) {
+      throw new Error("Unknown fabric");
+    }
+    if (material.addOnPriceMinor > 0) {
+      lines.push({ label: `Fabric: ${MATERIALS[spec.material].label}`, amountMinor: material.addOnPriceMinor });
     }
   }
 

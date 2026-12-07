@@ -95,6 +95,21 @@ describe("planner output", () => {
     expect(() => parsePlan({ variations: [variation({ parts: [{ regionId: "skirt", color: "red" }] })] })).toThrow();
   });
 
+  it("changes the fabric only to one the garment offers, storing its own fabric as no choice", () => {
+    const ctx = { ...CONTEXT, template: TEMPLATE, motifKey: MOTIF_KEY };
+    const withMaterial = (material: string | null, base = validSpec()) => {
+      const [option] = parsePlan({ variations: [variation({ material })] });
+      if (!option) throw new Error("no option");
+      return variationToSpec(base, option.variation, ctx);
+    };
+    expect(withMaterial("silk")?.material).toBe("silk");
+    expect(withMaterial("tweed", validSpec({ material: "linen" }))?.material).toBe("linen"); // unknown: unchanged
+    expect(withMaterial(null, validSpec({ material: "linen" }))?.material).toBe("linen");
+    expect(withMaterial(TEMPLATE.materials.default, validSpec({ material: "linen" }))).not.toHaveProperty("material");
+    expect(planConstraints(TEMPLATE, "Dress").materials.map((m) => m.id)).toContain("silk");
+    expect(summarizeSpec(validSpec({ material: "silk" })).material).toBe("silk");
+  });
+
   it("turns a variation into a template-valid spec on top of the current design", () => {
     const [option] = parsePlan({ variations: [variation()] });
     if (!option) throw new Error("no option");

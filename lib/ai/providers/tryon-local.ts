@@ -14,6 +14,7 @@ import { maskAtSmooth, type PersonMask } from "@/lib/vision/models/segment";
 
 import { AiJobRejected, AiProviderError } from "../errors";
 import type { TryOnProvider, TryOnRequest } from "../types";
+import { modelProcessEnv, type ModelMemory } from "./machine";
 import type { ModelSlot } from "./model-slot";
 import { PythonModelProcess, type SpawnModel } from "./python-model";
 
@@ -220,19 +221,22 @@ export type CatVtonOptions = {
   loadTimeoutMs?: number;
   slot?: ModelSlot;
   spawn?: SpawnModel;
+  /** The machine's room for models (lib/ai/providers/machine.ts); "tight" (an 8 GB Mac) unless told. */
+  memory?: ModelMemory;
 };
 
 /** The CatVTON process (worker/local-tryon/catvton_server.py). */
 export class CatVtonProcess extends PythonModelProcess<LocalTryOnJob> implements LocalTryOnRunner {
-  constructor({ python, weights, script, ...rest }: CatVtonOptions) {
+  constructor({ python, weights, script, memory = "tight", ...rest }: CatVtonOptions) {
     super({
       ...rest,
       python,
       script: script ?? path.join(process.cwd(), "worker", "local-tryon", "catvton_server.py"),
       args: [weights],
       label: "local try-on",
-      // Caps what the Mac's GPU may hold (of its memory), so a try-on can't push the machine into swap.
-      env: { PYTORCH_MPS_HIGH_WATERMARK_RATIO: "0.55", PYTORCH_MPS_LOW_WATERMARK_RATIO: "0.45" },
+      // Caps what the Mac's GPU may hold (of its memory), so a try-on can't push the machine into swap,
+      // and tells the model how much room it has (catvton_server.py).
+      env: modelProcessEnv(memory),
     });
   }
 }

@@ -16,6 +16,7 @@ import { knockOutWhite } from "../image-utils";
 import { AiJobRejected, AiProviderError } from "../errors";
 import { AI_LAYER_PREFIX, decorationInWords, parsePlan, planConstraints, summarizeSpec, variationToSpec, type PlannedOption } from "../plan";
 import { designRoundPayloadSchema, storedOptionsSchema, type StoredOption } from "../rounds";
+import { checkedWords } from "../summary";
 import type { PlanSummary, ProviderImage } from "../types";
 
 import { leaseWhere, LostLease, type ClaimedJob } from "./claim";
@@ -250,14 +251,16 @@ export async function runDesignRound(deps: AiWorkerDeps, job: ClaimedJob, signal
       }
       const usesMotif = motifKey !== null && spec.layers.some((l) => l.kind === "image" && l.image.assetKey === motifKey);
       const hasOrnament = spec.layers.some((l) => l.id === `${AI_LAYER_PREFIX}motif` || l.id === `${AI_LAYER_PREFIX}decoration`);
-      const summary = motif && !hasOrnament && !option.variation.decoration ? `${option.summary} ${MISSING_MOTIF_NOTE}`.trim() : option.summary;
+      // The planner's own words, unless they describe something this design doesn't have.
+      const words = checkedWords(option, base, spec, context.template.config, motif?.prompt);
+      const summary = motif && !hasOrnament && !option.variation.decoration ? `${words.summary} ${MISSING_MOTIF_NOTE}`.trim() : words.summary;
       // Show the side the variation's own AI items are on (a back print shows the back).
       const areaSide = (areaId: string) => context.template.config.placementAreas.find((a) => a.id === areaId)?.side;
       const aiSides = spec.layers.filter((l) => l.id.startsWith(AI_LAYER_PREFIX)).map((l) => areaSide(l.areaId));
       const side = aiSides.length > 0 && aiSides.every((s) => s === "back") ? "back" : "front";
       const preview = await renderPreview(normalizeForRender(spec, context.template.config), side, storageAssets(storage), OPTION_PREVIEW_WIDTH);
       previewKeys.push(await put(preview, "image/png", "png"));
-      options.push({ title: option.title, summary, spec, motifKey: usesMotif ? motifKey : null });
+      options.push({ title: words.title, summary, spec, motifKey: usesMotif ? motifKey : null });
     }
     if (options.length === 0) {
       throw new AiProviderError("no variation fitted the template", true, "INVALID_PLAN");

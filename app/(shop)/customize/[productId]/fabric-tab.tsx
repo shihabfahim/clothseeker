@@ -14,8 +14,9 @@ import type { TemplateConfig } from "@/types/template";
 import { Swatch, Tile } from "./editor-ui";
 import { decorationDataUrl } from "./recolor";
 
-// Fabric tab: pick which part of the dress to colour (or the whole dress), then a fabric from a grid
-// of plain colours and patterned fabrics made from the template's colours and patterns.
+// Fabric tab, below the fabric type (material-picker.tsx): pick which part of the dress to colour (or
+// the whole dress), then a colour from a grid of plain colours and patterned fabrics made from the
+// template's colours and patterns, and optionally an all-over print.
 
 type Part = DesignSpec["parts"][string];
 type Fabric = { key: string; name: string; colorName: string; color: string; pattern: { id: PatternId; color: string } | null };
@@ -124,7 +125,8 @@ export function FabricTab(props: {
   const patternColor = targets.length > 0 && patternIds.size === 1 && !patternIds.has(null) ? (spec.parts[targets[0] ?? ""]?.pattern?.color ?? null) : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 border-t pt-4">
+      <h3 className="text-sm font-medium">Colour &amp; pattern</h3>
       {/* With a single part there's nothing to choose between. */}
       <div className={cn("flex flex-wrap gap-2", regions.length < 2 && "hidden")} role="group" aria-label="Part to color">
         {[{ id: ALL, label: `Whole ${props.noun}` }, ...regions].map((r) => (
@@ -150,7 +152,7 @@ export function FabricTab(props: {
             ))}
           </div>
         )}
-        <span className="ml-auto text-muted-foreground tabular-nums">{shown.length} fabrics</span>
+        <span className="ml-auto text-muted-foreground tabular-nums">{shown.length} colours</span>
       </div>
 
       <div className="grid grid-cols-3 gap-2.5" data-testid="fabric-grid">
@@ -174,6 +176,33 @@ export function FabricTab(props: {
           </Tile>
         ))}
       </div>
+
+      {patternColor && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium">Pattern colour</span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Pattern color">
+            {config.allowedColors.map((c) => (
+              <Swatch
+                key={c.name}
+                small
+                label={`Pattern ${c.name}`}
+                color={c.hex}
+                selected={patternColor === c.hex.toLowerCase()}
+                onClick={() =>
+                  props.onChangeParts((parts) => {
+                    const next = { ...parts };
+                    for (const id of targets) {
+                      const part = next[id];
+                      if (part?.pattern) next[id] = { ...part, pattern: { ...part.pattern, color: c.hex.toLowerCase() } };
+                    }
+                    return next;
+                  })
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       <section className="flex flex-col gap-3 border-t pt-4" aria-labelledby="print-heading">
         <div className="flex items-baseline justify-between gap-2">
@@ -256,32 +285,6 @@ export function FabricTab(props: {
         )}
       </section>
 
-      {patternColor && (
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">Pattern colour</span>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Pattern color">
-            {config.allowedColors.map((c) => (
-              <Swatch
-                key={c.name}
-                small
-                label={`Pattern ${c.name}`}
-                color={c.hex}
-                selected={patternColor === c.hex.toLowerCase()}
-                onClick={() =>
-                  props.onChangeParts((parts) => {
-                    const next = { ...parts };
-                    for (const id of targets) {
-                      const part = next[id];
-                      if (part?.pattern) next[id] = { ...part, pattern: { ...part.pattern, color: c.hex.toLowerCase() } };
-                    }
-                    return next;
-                  })
-                }
-              />
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

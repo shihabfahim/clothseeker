@@ -1,7 +1,9 @@
 "use client";
 
+import type { MaterialId } from "@/lib/catalog/materials";
 import { patternSvg, type PatternId } from "@/lib/catalog/patterns";
 import { fabricField, type FabricField } from "@/lib/design/fabric-warp";
+import { applyMaterialLook } from "@/lib/design/material-look";
 import { luminance, shadeChannel, shadeFactor, shadeRange } from "@/lib/design/shade";
 
 // Browser version of the server's region recolor (lib/renderer/render.ts): the region's color or
@@ -12,6 +14,8 @@ import { luminance, shadeChannel, shadeFactor, shadeRange } from "@/lib/design/s
 /** An all-over print as drawn in the browser: the motif image and how often it repeats (fraction of the width). */
 export type ClientPrint = { url: string; tile: number };
 export type ClientFill = { maskUrl: string; color: string; pattern: { id: PatternId; color: string } | null; print?: ClientPrint | null };
+/** A fabric whose look goes over the whole garment (every region's mask), like the server's plan.material. */
+export type ClientMaterial = { id: MaterialId; pictureWidthCm: number; maskUrls: readonly string[] };
 
 /** Share of a print tile the motif fills (same as the server renderer's PRINT_MOTIF). */
 const PRINT_MOTIF = 0.7;
@@ -49,7 +53,13 @@ function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
 }
 
 /** Garment image with region colors applied, as a canvas `width` px wide. */
-export async function composeGarment(garmentUrl: string, fills: readonly ClientFill[], width: number, recolor: "multiply" | "shade" = "multiply"): Promise<HTMLCanvasElement> {
+export async function composeGarment(
+  garmentUrl: string,
+  fills: readonly ClientFill[],
+  width: number,
+  recolor: "multiply" | "shade" = "multiply",
+  material: ClientMaterial | null = null,
+): Promise<HTMLCanvasElement> {
   const garment = await loadImage(garmentUrl);
   const height = Math.round((width * garment.naturalHeight) / garment.naturalWidth);
   const canvas = document.createElement("canvas");
@@ -115,6 +125,19 @@ export async function composeGarment(garmentUrl: string, fills: readonly ClientF
     ctx.globalCompositeOperation = original ? "source-over" : "multiply";
     ctx.drawImage(paint, 0, 0);
     ctx.globalCompositeOperation = "source-over";
+  }
+  if (material && material.maskUrls.length > 0) {
+    const union = document.createElement("canvas");
+    union.width = width;
+    union.height = height;
+    const unionCtx = context2d(union);
+    unionCtx.fillStyle = "#000000";
+    unionCtx.fillRect(0, 0, width, height);
+    unionCtx.globalCompositeOperation = "lighten"; // per-pixel maximum of the masks
+    for (const url of material.maskUrls) unionCtx.drawImage(await loadImage(url), 0, 0, width, height);
+    const pixels = ctx.getImageData(0, 0, width, height);
+    applyMaterialLook(pixels.data, 4, unionCtx.getImageData(0, 0, width, height).data, 4, width, height, material.id, width / material.pictureWidthCm);
+    ctx.putImageData(pixels, 0, 0);
   }
   return canvas;
 }

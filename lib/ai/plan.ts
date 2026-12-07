@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { DECORATIONS, type DecorationId } from "@/lib/catalog/decorations";
+import { MATERIALS } from "@/lib/catalog/materials";
 import { PATTERN_IDS, type PatternId } from "@/lib/catalog/patterns";
 import { validateDesignAgainstTemplate, type DesignContext } from "@/lib/design/validate";
 import { designSpecSchema, MAX_LAYERS_PER_AREA, MAX_LAYERS_TOTAL, type DesignLayer, type DesignSpec } from "@/types/design-spec";
@@ -52,6 +53,8 @@ export const planVariationSchema = z.object({
     .transform((v) => v ?? []),
   /** Only the style groups this variation changes. */
   styleOptions: z.partialRecord(z.enum(STYLE_GROUP_IDS), shortId.nullish()).nullish(),
+  /** The fabric, only when this variation changes it. */
+  material: shortId.nullish(),
   text: z.object({ content: clip(60), fontId: shortId, color: hex, placement: placementSchema.nullish() }).nullish(),
   /** One of the template's built-in decorations (preferred: no image service needed). */
   decoration: z.object({ id: shortId, color: hex, placement: placementSchema.nullish() }).nullish(),
@@ -78,6 +81,8 @@ export function planConstraints(template: TemplateConfig, dressName: string): Pl
     decorations: DECORATIONS.filter((d) => template.allowedDecorations.includes(d.id)).map((d) => ({ id: d.id, label: d.label })),
     areas: template.placementAreas.map((a) => ({ id: a.id, label: a.label, side: a.side, widthCm: a.widthCm, heightCm: a.heightCm })),
     styleOptions: Object.fromEntries(templateStyleGroups(template).map((g) => [g, styleOptionsFor(template, g).map((o) => ({ id: o.id, label: o.label }))])),
+    materials: template.materials.options.map((o) => ({ id: o.id, label: MATERIALS[o.id].label })),
+    ownMaterial: template.materials.default,
     layersAllowed: template.placementAreas.length > 0,
   };
 }
@@ -90,6 +95,7 @@ export function summarizeSpec(spec: DesignSpec): PlanSummary {
       pattern: part.pattern ? { id: part.pattern.id, color: part.pattern.color } : null,
     })),
     styleOptions: { ...spec.styleOptions },
+    ...(spec.material ? { material: spec.material } : {}),
     items: spec.layers.map((layer) => ({
       kind: layer.kind === "image" && layer.id === `${AI_LAYER_PREFIX}motif` ? "motif" : layer.kind,
       what:
@@ -221,6 +227,11 @@ export function variationToSpec(base: DesignSpec, variation: PlanVariation, ctx:
     }
   }
 
+  // A fabric the garment offers; its own fabric is stored as no choice.
+  const offered = template.materials.options.find((o) => o.id === variation.material);
+  const { material: baseMaterial, ...rest } = base;
+  const material = offered ? (offered.id === template.materials.default ? undefined : offered.id) : baseMaterial;
+
   const aiLayers: DesignLayer[] = [];
   const slots = layerSlots(template);
   let newOrnament = false;
@@ -287,7 +298,7 @@ export function variationToSpec(base: DesignSpec, variation: PlanVariation, ctx:
     }
     return validateDesignAgainstTemplate(parsed.data, template, ctx).length === 0 ? parsed.data : null;
   };
-  const candidate = { ...base, parts, styleOptions, layers };
+  const candidate = { ...rest, ...(material ? { material } : {}), parts, styleOptions, layers };
   // If an AI layer is the problem, fall back to the colors and style alone.
   return check(candidate) ?? check({ ...candidate, layers: kept });
 }

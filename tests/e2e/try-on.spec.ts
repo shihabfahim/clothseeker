@@ -168,8 +168,8 @@ test.describe("@supabase virtual try-on", () => {
 
   test("signed-out visitors are asked to sign in", async ({ page }) => {
     await page.goto("/products/linen-wrap-dress");
-    await page.getByRole("button", { name: "Try on", exact: true }).click();
-    await page.getByTestId("try-on-panel").getByRole("button", { name: "Sign in to try on" }).click();
+    await expect(page.getByRole("button", { name: "Try on", exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: "Sign in to customize or try it on" }).click();
     await expect(page).toHaveURL(/\/login\?next=%2Fproducts%2Flinen-wrap-dress/);
   });
 });

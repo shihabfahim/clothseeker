@@ -5,9 +5,10 @@ import { LocalGarmentCutout, localCutoutPaths, localCutoutReady } from "./provid
 import { FakeGarmentModel, FakeImage, FakePhotoChecker, FakePlanner, FakeSketch, FakeTryOn } from "./providers/fake";
 import { GeminiGarmentShot, GeminiPlanner, GeminiSketch } from "./providers/gemini";
 import { LlamaServerProcess } from "./providers/llama-server";
-import { findLlamaServer, localLlmPaths, localLlmReady } from "./providers/local-llm-setup";
+import { chooseLocalLlm, findLlamaServer, LOCAL_LLM_MODELS, localLlmPaths, localLlmReady } from "./providers/local-llm-setup";
+import { modelMemory } from "./providers/machine";
 import { ModelSlot } from "./providers/model-slot";
-import { LocalGarmentModel, TripoSrProcess } from "./providers/model3d-local";
+import { LocalGarmentModel, MESH_RESOLUTION, ROOMY_MESH_RESOLUTION, TripoSrProcess } from "./providers/model3d-local";
 import { local3dPaths, local3dReady } from "./providers/model3d-local-setup";
 import { LocalPhotoChecker } from "./providers/photo-check-local";
 import { FallbackPlanner } from "./providers/planner-fallback";
@@ -54,7 +55,8 @@ type ProviderEnv = Pick<
   | "GARMENT_CUTOUT_PROVIDER"
   | "LOCAL_CUTOUT_DIR"
   | "GARMENT_BACK_PROVIDER"
->;
+> &
+  Partial<Pick<WorkerEnv, "LOCAL_MODEL_MEMORY" | "LOCAL_LLM_MODEL">>;
 
 export class AiConfigError extends Error {
   override readonly name = "AiConfigError";
@@ -66,9 +68,10 @@ export function usesLocalPlanner(env: Pick<ProviderEnv, "PLANNER_PROVIDER" | "PL
 }
 
 function localPlanner(env: ProviderEnv, slot: ModelSlot): LocalPlanner {
-  const paths = localLlmPaths(env.LOCAL_LLM_DIR);
+  const id = chooseLocalLlm(env.LOCAL_LLM_MODEL ?? "auto", modelMemory(env.LOCAL_MODEL_MEMORY));
+  const paths = localLlmPaths(env.LOCAL_LLM_DIR, id);
   if (!localLlmReady(paths)) {
-    throw new AiConfigError("The local planner model isn't set up: run `pnpm llm:setup` (needed when PLANNER_PROVIDER=local or PLANNER_FALLBACK=local)");
+    throw new AiConfigError(`The local planner model (${LOCAL_LLM_MODELS[id].label}) isn't set up: run \`pnpm llm:setup\` (needed when PLANNER_PROVIDER=local or PLANNER_FALLBACK=local)`);
   }
   const bin = findLlamaServer(env.LLAMA_SERVER_BIN);
   if (!bin) {
@@ -78,8 +81,10 @@ function localPlanner(env: ProviderEnv, slot: ModelSlot): LocalPlanner {
 }
 
 export function getAiProviders(env: ProviderEnv, onPlannerFallback?: (task: string) => void): AiProviders {
-  // The big local models (planner, try-on) take turns in the Mac's memory.
+  // The big local models (planner, try-on, 3D) take turns in the Mac's memory. A Mac with room runs the
+  // try-on and 3D models faster (lib/ai/providers/machine.ts).
   const slot = new ModelSlot();
+  const memory = modelMemory(env.LOCAL_MODEL_MEMORY);
 
   let planner;
   if (env.PLANNER_PROVIDER === "local") {
@@ -121,7 +126,7 @@ export function getAiProviders(env: ProviderEnv, onPlannerFallback?: (task: stri
       if (!localTryOnReady(paths)) {
         throw new AiConfigError("The local try-on model isn't set up: run `pnpm tryon:setup` (needed when TRYON_PROVIDER=local)");
       }
-      const runner = new CatVtonProcess({ python: paths.python, weights: paths.weights, slot });
+      const runner = new CatVtonProcess({ python: paths.python, weights: paths.weights, slot, memory });
       tryOn = new LocalTryOn({
         runner,
         body: new NodeVision(),
@@ -178,7 +183,10 @@ export function getAiProviders(env: ProviderEnv, onPlannerFallback?: (task: stri
     if (!local3dReady(paths)) {
       throw new AiConfigError("The local 3D model isn't set up: run `pnpm model3d:setup` (needed when MODEL3D_PROVIDER=local)");
     }
-    garmentModel = new LocalGarmentModel(new TripoSrProcess({ python: paths.python, weights: paths.weights, source: paths.source, slot }));
+    garmentModel = new LocalGarmentModel(
+      new TripoSrProcess({ python: paths.python, weights: paths.weights, source: paths.source, slot, memory }),
+      memory === "roomy" ? ROOMY_MESH_RESOLUTION : MESH_RESOLUTION,
+    );
   } else {
     garmentModel = new FakeGarmentModel(env.AI_FAKE_DELAY_MS);
   }

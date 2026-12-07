@@ -132,7 +132,10 @@ export async function alignGarmentPhoto(input: Buffer, alignBy: AlignBy = "torso
   const workW = 400;
   const workH = Math.round((workW * PHOTO_HEIGHT) / PHOTO_WIDTH);
   const moveMask = async (mask: Mask) => {
-    const grey = await sharp(await place(await maskPng(mask, sourceW, sourceH), at, "background"))
+    // Extended like the picture: where the photo cuts the garment off (a panjabi photographed to the knee,
+    // shown long), the picture repeats its edge, so the mask must repeat its edge too, or the repeated
+    // fabric isn't recoloured. Where the mask doesn't reach the edge, this adds nothing.
+    const grey = await sharp(await place(await maskPng(mask, sourceW, sourceH), at, "copy"))
       .extractChannel(0)
       .blur(1.2) // soft, anti-aliased edges
       .toColourspace("b-w")

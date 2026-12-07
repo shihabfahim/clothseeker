@@ -220,6 +220,8 @@ export class FakePlanner implements PlannerProvider {
           return named ? [[group, named.id]] : [];
         }),
       );
+      // A fabric only when the request names one ("in silk", "linen").
+      const material = constraints.materials.find((m) => new RegExp(`\\b${m.label.toLowerCase().split(" ")[0]}\\b`).test(text))?.id ?? null;
       const name = primary?.name ?? "Custom";
       const mainColor = parts.find((p) => p.regionId === mainRegion?.id)?.color;
       const mainName = palette.find((c) => c.hex === mainColor)?.name ?? name;
@@ -231,6 +233,7 @@ export class FakePlanner implements PlannerProvider {
         summary: `${mainName} ${mainRegion?.label.toLowerCase() ?? GARMENT_TYPES[constraints.garmentType].noun} with a ${word} motif.`,
         parts,
         styleOptions,
+        material,
         text: quoted && constraints.layersAllowed ? { content: quoted, fontId: constraints.fonts[i % Math.max(constraints.fonts.length, 1)] ?? "inter", color: textColor } : null,
         // Like the real planner: built-in decorations where one fits (two of the four), else a drawn motif.
         ...(constraints.layersAllowed && i % 2 === 0 && constraints.decorations.some((d) => d.id === word)

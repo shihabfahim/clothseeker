@@ -196,7 +196,9 @@ describe("CatVtonProcess", () => {
     const runner = new CatVtonProcess({ python: "/py", weights: "/w", spawn });
     await runner.run(JOB, signal);
     const env = spawned[0]?.env ?? {};
-    expect(Object.keys(env).sort()).toEqual(["HF_HUB_OFFLINE", "HOME", "PATH", "PYTHONNOUSERSITE", "PYTHONUNBUFFERED", "PYTORCH_MPS_HIGH_WATERMARK_RATIO", "PYTORCH_MPS_LOW_WATERMARK_RATIO"]);
+    expect(Object.keys(env).sort()).toEqual(["CLOTHSEEKER_MODEL_MEMORY", "HF_HUB_OFFLINE", "HOME", "PATH", "PYTHONNOUSERSITE", "PYTHONUNBUFFERED", "PYTORCH_MPS_HIGH_WATERMARK_RATIO", "PYTORCH_MPS_LOW_WATERMARK_RATIO"]);
+    // An 8 GB Mac's settings unless told otherwise.
+    expect(env).toMatchObject({ CLOTHSEEKER_MODEL_MEMORY: "tight", PYTORCH_MPS_HIGH_WATERMARK_RATIO: "0.55" });
     expect(JSON.stringify(env)).not.toContain("not-for-python");
     delete process.env.GEMINI_API_KEY;
     runner.close();

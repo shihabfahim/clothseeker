@@ -30,9 +30,11 @@ test("admin area is hidden from signed-out visitors", async ({ page }) => {
   expect(response?.status()).toBe(404);
 });
 
-test("customize page explains when a dress isn't customizable", async ({ page }) => {
-  await page.goto("/customize/example");
-  await expect(page.getByTestId("not-customizable")).toBeVisible();
+test("signed-out visitors can only browse: designing pages send them to sign in", async ({ page }) => {
+  for (const path of ["/customize/example", "/design/start", "/design/upload"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(`/login?next=${encodeURIComponent(path)}`);
+  }
 });
 
 test("the menu has women's and men's sections", async ({ page }) => {

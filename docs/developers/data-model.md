@@ -67,9 +67,10 @@ Quote states (`REQUESTED`, `QUOTED`, `DECLINED`, `ACCEPTED`, `EXPIRED`, `WITHDRA
 | 4 | adds `styleVariants`: garment pictures for particular style choices (`side`, `match` on neckline / sleeve length / dress length, `image`, `masks` by region id). The most specific match wins; without one, the closest style picture (length counts most, then sleeves), then `garmentImages` and the region masks ([`lib/design/garment-variant.ts`](../../lib/design/garment-variant.ts)) |
 | 5 | adds `recolor` (`multiply` for light drawings, `shade` for photos of any colour) and an optional `defaultStyle` that new designs start with |
 | 6 | placement areas may set `clipToFabric` (trim items to the garment outline; optional, no version bump). Adds `garmentType` (`dress`, `shirt`, `panjabi`; [`lib/catalog/garment-types.ts`](../../lib/catalog/garment-types.ts)). `styleOptions`, a style picture's `match` and `defaultStyle` are keyed by that type's style groups (a dress: neckline / sleeveLength / dressLength; a shirt: collar / sleeveLength / fit; a panjabi: collar / sleeveLength / length), and `styleOptions` must have exactly those groups |
-| 7 (current) | adds `finishes: { embroidery, sequins }`: the price per item of each finish besides print, or `null` when the garment doesn't offer it ([`lib/catalog/finishes.ts`](../../lib/catalog/finishes.ts)). Upgraded templates offer both at ৳250 and ৳350 |
+| 7 | adds `finishes: { embroidery, sequins }`: the price per item of each finish besides print, or `null` when the garment doesn't offer it ([`lib/catalog/finishes.ts`](../../lib/catalog/finishes.ts)). Upgraded templates offer both at ৳250 and ৳350 |
+| 8 (current) | adds `materials: { default, options: [{ id, addOnPriceMinor }] }`: the fabrics the garment can be made in ([`lib/catalog/materials.ts`](../../lib/catalog/materials.ts): cotton, linen, khadi, muslin, silk, satin, georgette, chiffon, wool blend). `default` is the garment's own fabric (what its photo and ready-made price show); it must be offered, at 0 extra. Upgraded templates are cotton and offer the usual fabrics for their garment type at the default prices (`defaultMaterials`) |
 
-`parseTemplateConfig()` upgrades v1 → … → v7 when a row is read, so no data migration is needed. Saving always writes the current version. Image keys in a template must start with the product's own id.
+`parseTemplateConfig()` upgrades v1 → … → v8 when a row is read, so no data migration is needed. Saving always writes the current version. Image keys in a template must start with the product's own id.
 
 ## Audit log
 

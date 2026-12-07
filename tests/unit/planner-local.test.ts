@@ -10,7 +10,7 @@ import { planResponseSchema, READ_SCHEMA } from "@/lib/ai/providers/gemini";
 import type { FetchLike } from "@/lib/ai/providers/http";
 import { stripNulls, toJsonSchema } from "@/lib/ai/providers/json-schema";
 import { LlamaServerProcess, type ServerProcess } from "@/lib/ai/providers/llama-server";
-import { findLlamaServer, localLlmPaths, localLlmReady } from "@/lib/ai/providers/local-llm-setup";
+import { chooseLocalLlm, findLlamaServer, localLlmPaths, localLlmReady } from "@/lib/ai/providers/local-llm-setup";
 import { ModelSlot } from "@/lib/ai/providers/model-slot";
 import { FallbackPlanner, shouldFallBack } from "@/lib/ai/providers/planner-fallback";
 import { LocalPlanner, type ChatServer } from "@/lib/ai/providers/planner-local";
@@ -31,20 +31,22 @@ describe("toJsonSchema", () => {
   const plan = toJsonSchema(planResponseSchema(constraints));
   const variation = jsonSchema.parse(z.object({ properties: z.object({ variations: z.object({ items: z.unknown(), minItems: z.number(), maxItems: z.number() }) }) }).parse(plan).properties.variations.items);
 
-  it("requires every property, in the order the answer is written, and nothing else", () => {
+  it("keeps the order the answer is written in, requires only the leading properties, and allows nothing else", () => {
     const keys = Object.keys(variation.properties ?? {});
-    expect(variation.required).toEqual(keys);
     expect(keys[0]).toBe("title");
     // The summary is written last, so it describes what the variation contains.
     expect(keys.at(-1)).toBe("summary");
+    // llama.cpp writes required properties first: only those before the first optional one stay required,
+    // so the model may leave out what it doesn't need instead of filling it in.
+    expect(variation.required).toEqual(["title"]);
     expect(variation.additionalProperties).toBe(false);
+    expect(z.object({ required: z.array(z.string()) }).parse(plan).required).toEqual(["brief", "variations"]);
   });
 
-  it("lets optional and nullable properties be null, and keeps ids to the allowed values", () => {
+  it("lets nullable properties be null, and keeps ids to the allowed values", () => {
     const properties = z.object({ title: z.unknown(), parts: z.unknown(), text: z.unknown() }).parse(variation.properties);
     expect(properties.title).toEqual({ type: "string", maxLength: 240 });
-    // Optional in Gemini's schema: here it's written every time, possibly as null.
-    expect(properties.parts).toMatchObject({ anyOf: [{ type: "array" }, { type: "null" }] });
+    expect(properties.parts).toMatchObject({ type: "array" });
     expect(JSON.stringify(properties.parts)).toContain(JSON.stringify(constraints.regions.map((r) => r.id)));
     expect(properties.text).toMatchObject({ anyOf: [{ type: "object" }, { type: "null" }] });
     expect(JSON.stringify(plan)).not.toMatch(/"(OBJECT|STRING|ARRAY|nullable|propertyOrdering)"/);
@@ -128,7 +130,7 @@ describe("LocalPlanner", () => {
     expect(url.startsWith("data:image/jpeg;base64,")).toBe(true);
     const sent = await sharp(Buffer.from(url.slice(url.indexOf(",") + 1), "base64")).metadata();
     expect([sent.width, sent.height]).toEqual([768, 576]);
-    expect(body.response_format.json_schema.schema).toMatchObject({ type: "object", required: ["variations"] });
+    expect(body.response_format.json_schema.schema).toMatchObject({ type: "object", required: ["brief", "variations"] });
     expect(server.released).toBe(1);
   });
 
@@ -328,6 +330,16 @@ describe("LlamaServerProcess", () => {
 });
 
 describe("local planner setup", () => {
+  it("runs the bigger model on a Mac with room, unless one is asked for", () => {
+    expect(chooseLocalLlm("auto", "roomy")).toBe("gemma-4-12b");
+    expect(chooseLocalLlm("auto", "tight")).toBe("qwen3.5-4b");
+    expect(chooseLocalLlm("qwen3.5-4b", "roomy")).toBe("qwen3.5-4b");
+    // The 4B keeps its old place (set-ups made before stay valid); the bigger model has its own folder.
+    expect(localLlmPaths("/m").model).toBe("/m/Qwen3.5-4B-Q4_K_M.gguf");
+    expect(localLlmPaths("/m", "gemma-4-12b")).toMatchObject({ model: "/m/gemma-4-12b/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf", mmproj: "/m/gemma-4-12b/mmproj-F16.gguf", verified: "/m/gemma-4-12b/verified.json" });
+    expect(localLlmReady(localLlmPaths("/nowhere", "gemma-4-12b"))).toBe(false);
+  });
+
   it("is ready only when the setup finished, and the worker says what's missing", () => {
     const paths = localLlmPaths("/nowhere/local-llm");
     expect(paths.model).toBe("/nowhere/local-llm/Qwen3.5-4B-Q4_K_M.gguf");

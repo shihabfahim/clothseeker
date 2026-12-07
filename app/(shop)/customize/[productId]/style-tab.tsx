@@ -11,7 +11,46 @@ import { styleOptionsFor, templateStyleGroups, type TemplateConfig } from "@/typ
 import { AccordionRow, LineIcon, StylePicture, Tile } from "./editor-ui";
 
 // Style tab: one row per style group of the garment type (e.g. neckline, sleeves, length) that opens
-// into picture tiles.
+// into picture tiles. A tile shows the admin's reference picture, else a real photo of the garment in
+// that style when the template has one (zoomed on the part that changes), else a line drawing.
+
+/**
+ * Where to look in a garment photo for each group: the window's width (fraction of the photo's width,
+ * null for the whole photo) and top (fraction of its height). Photos are lined up with the shoulders 6%
+ * from the top (lib/garment-photo/align.ts), so the neck is in the top fifth.
+ */
+const PHOTO_WINDOW: Record<StyleGroup, { width: number; top: number } | null> = {
+  neckline: { width: 0.34, top: 0 },
+  collar: { width: 0.3, top: 0 },
+  sleeveLength: { width: 0.8, top: 0 },
+  fit: { width: 0.75, top: 0.04 },
+  dressLength: null,
+  length: null,
+};
+
+/** Garment photos are 900×1170; tiles are square. */
+const PHOTO_ASPECT = 900 / 1170;
+
+function photoStyle(url: string, group: StyleGroup): React.CSSProperties {
+  const window = PHOTO_WINDOW[group];
+  if (!window) return { backgroundImage: `url("${url}")`, backgroundSize: "contain", backgroundPosition: "50% 50%" };
+  const height = window.width * PHOTO_ASPECT;
+  return { backgroundImage: `url("${url}")`, backgroundSize: `${100 / window.width}%`, backgroundPosition: `50% ${(window.top / (1 - height)) * 100}%` };
+}
+
+/**
+ * The front photo showing `optionId` for `group`: of the pictures with that option, the one sharing the
+ * most of the design's other choices. Null when no picture shows it.
+ */
+function optionPhoto(config: TemplateConfig, choices: DesignSpec["styleOptions"], group: StyleGroup, optionId: string): string | null {
+  let best: { image: string; shared: number } | null = null;
+  for (const variant of config.styleVariants) {
+    if (variant.side !== "front" || variant.match[group] !== optionId) continue;
+    const shared = Object.entries(variant.match).filter(([g, id]) => g !== group && choices[g as StyleGroup] === id).length;
+    if (!best || shared > best.shared) best = { image: variant.image, shared };
+  }
+  return best?.image ?? null;
+}
 
 export function StyleTab(props: {
   config: TemplateConfig;
@@ -44,6 +83,8 @@ export function StyleTab(props: {
               {options.map((option) => {
                 const price = option.addOnPriceMinor > 0 ? `+${formatBDT(option.addOnPriceMinor)}` : undefined;
                 const imageUrl = option.referenceImageKey ? props.imageUrls[option.referenceImageKey] : undefined;
+                const photoKey = imageUrl ? null : optionPhoto(config, spec.styleOptions, group, option.id);
+                const photoUrl = photoKey ? props.imageUrls[photoKey] : undefined;
                 return (
                   <Tile
                     key={option.id}
@@ -53,7 +94,14 @@ export function StyleTab(props: {
                     selected={spec.styleOptions[group] === option.id}
                     onClick={() => props.onChoose(group, option.id)}
                   >
-                    <StylePicture icon={styleIcon(group, option.id)} imageUrl={imageUrl} />
+                    {photoUrl ? (
+                      <span
+                        className="absolute inset-0 bg-white bg-no-repeat"
+                        style={photoStyle(photoUrl, group)}
+                      />
+                    ) : (
+                      <StylePicture icon={styleIcon(group, option.id)} imageUrl={imageUrl} />
+                    )}
                   </Tile>
                 );
               })}

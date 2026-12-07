@@ -4,6 +4,7 @@ import { DECORATION_IDS } from "@/lib/catalog/decorations";
 import { DEFAULT_FINISH_PRICES } from "@/lib/catalog/finishes";
 import { GARMENT_TYPE_IDS, GARMENT_TYPES, STYLE_GROUP_IDS, STYLE_GROUP_LABEL, styleGroupsOf, type StyleGroup } from "@/lib/catalog/garment-types";
 import { FONT_IDS } from "@/lib/catalog/fonts";
+import { defaultMaterials, MATERIAL_IDS } from "@/lib/catalog/materials";
 import { PATTERN_IDS } from "@/lib/catalog/patterns";
 import { isSafeObjectKey } from "@/lib/storage/object-key";
 
@@ -13,7 +14,7 @@ import { isSafeObjectKey } from "@/lib/storage/object-key";
 // `parseTemplateConfig()`, which upgrades older versions to the current one.
 // To change the shape: add a new version schema, an upgrade step, and bump TEMPLATE_CONFIG_VERSION.
 
-export const TEMPLATE_CONFIG_VERSION = 7;
+export const TEMPLATE_CONFIG_VERSION = 8;
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use lowercase letters, numbers and hyphens");
 const label = z.string().trim().min(1, "Required").max(40);
@@ -116,7 +117,7 @@ export const MAX_PLACEMENT_AREAS = 8;
 
 export const templateConfigSchema = z
   .object({
-    schemaVersion: z.literal(7),
+    schemaVersion: z.literal(8),
     garmentType: z.enum(GARMENT_TYPE_IDS),
     garmentImages: z.object({ front: storageKey.optional(), back: storageKey.optional() }),
     regions: z.array(templateRegionSchema).min(1, "Add at least one region").max(12),
@@ -141,6 +142,17 @@ export const templateConfigSchema = z
      * doesn't offer it. A finished item costs this instead of its print price.
      */
     finishes: z.object({ embroidery: priceMinor.nullable(), sequins: priceMinor.nullable() }),
+    /**
+     * Fabrics the garment can be made in (lib/catalog/materials.ts). `default` is its own fabric, the one
+     * its photo and ready-made price show: it must be offered, and costs nothing extra.
+     */
+    materials: z.object({
+      default: z.enum(MATERIAL_IDS),
+      options: z
+        .array(z.object({ id: z.enum(MATERIAL_IDS), addOnPriceMinor: priceMinor }))
+        .min(1, "Offer at least one fabric")
+        .max(MATERIAL_IDS.length),
+    }),
     styleVariants: z.array(styleVariantSchema).max(MAX_STYLE_VARIANTS),
     recolor: z.enum(["multiply", "shade"]),
     /** Style a new design starts with (e.g. the one the dress's photo shows). Defaults to each group's first option. */
@@ -176,6 +188,13 @@ export const templateConfigSchema = z
     reportDuplicates(config.allowedPatterns, ["allowedPatterns"], "patterns");
     reportDuplicates(config.allowedFonts, ["allowedFonts"], "fonts");
     reportDuplicates(config.allowedDecorations, ["allowedDecorations"], "decorations");
+    reportDuplicates(config.materials.options.map((o) => o.id), ["materials", "options"], "fabrics");
+    const own = config.materials.options.find((o) => o.id === config.materials.default);
+    if (!own) {
+      ctx.addIssue({ code: "custom", path: ["materials", "default"], message: "Offer the garment's own fabric" });
+    } else if (own.addOnPriceMinor !== 0) {
+      ctx.addIssue({ code: "custom", path: ["materials", "options"], message: "The garment's own fabric is included in its price: set its extra price to 0" });
+    }
   });
 
 export type TemplateConfig = z.infer<typeof templateConfigSchema>;
@@ -248,6 +267,13 @@ function upgradeV5(v5: z.infer<typeof templateConfigV5Shape>): unknown {
   return { ...v5, schemaVersion: 6, garmentType: "dress" };
 }
 
+/** v7 → v8: every garment is cotton, and offers the usual fabrics for its kind at the default prices. */
+const templateConfigV7Shape = z.looseObject({ schemaVersion: z.literal(7), garmentType: z.enum(GARMENT_TYPE_IDS) });
+
+function upgradeV7(v7: z.infer<typeof templateConfigV7Shape>): unknown {
+  return { ...v7, schemaVersion: 8, materials: defaultMaterials(v7.garmentType) };
+}
+
 /** v6 → v7: every template offers embroidery and sequins at the default prices. */
 const templateConfigV6Shape = z.looseObject({ schemaVersion: z.literal(6) });
 
@@ -294,6 +320,9 @@ export function parseTemplateConfig(raw: unknown): TemplateConfig {
   }
   if (v <= 6) {
     candidate = upgradeV6(templateConfigV6Shape.parse(candidate));
+  }
+  if (v <= 7) {
+    candidate = upgradeV7(templateConfigV7Shape.parse(candidate));
   }
   return templateConfigSchema.parse(candidate);
 }

@@ -24,6 +24,9 @@ export type PlanConstraints = {
   /** Where items can go; sizes in cm. */
   areas: { id: string; label: string; side: "front" | "back"; widthCm: number; heightCm: number }[];
   styleOptions: Partial<Record<StyleGroup, { id: string; label: string }[]>>;
+  /** Fabrics the garment can be made in; `ownMaterial` is the one it's made in unless the customer picks another. */
+  materials: { id: string; label: string }[];
+  ownMaterial: string;
   /** False when the template has no placement area, so text and motifs can't be placed. */
   layersAllowed: boolean;
 };
@@ -32,6 +35,8 @@ export type PlanConstraints = {
 export type PlanSummary = {
   parts: { regionId: string; color: string; pattern: { id: string; color: string } | null }[];
   styleOptions: Partial<Record<StyleGroup, string>>;
+  /** The fabric chosen, when not the garment's own. */
+  material?: string;
   /** Text, decorations and pictures on the design; `byAi` ones may be replaced or removed by the planner. */
   items: { kind: "text" | "decoration" | "image" | "motif"; what: string; area: string; byAi: boolean }[];
 };
