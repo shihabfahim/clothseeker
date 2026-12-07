@@ -1,12 +1,7 @@
 # ClothSeeker project journal
 
 The updates to the project: what changed, when, and who did it. Each update has a short summary and a
-dated log of the steps in it. The names are agreed by the team; a log line names anyone else who added
-to an update.
-
-**Adding to it:** when you finish a piece of work, add a dated line to the log of the update it belongs to,
-or start a new update at the top (title, dates, your name, a summary of one to four points).
-
+dated log of the steps in it. The names are agreed by the team;
 ## Updates
 
 ### Fabric choice, password reset and a better local AI planner — 2026-12-07 to 2026-12-08 — Md Shihab Uddin
