@@ -24,7 +24,7 @@ The major updates to the project: what changed, when, and who did it.
 
 - The back of an uploaded garment is drawn by AI (FLUX.2 klein on Cloudflare) instead of being the front mirrored: the hood seen from behind, no pocket or drawstrings, the same colour bands.
 - Each drawing is checked against the front (outline, shape, colours) and used only when it matches; otherwise the mirrored back is kept. Off by default (`GARMENT_BACK_PROVIDER=cloudflare` turns it on).
-- Commits / PR: not committed yet.
+- Commits / PR: `64f347a`
 
 ### Faster AI and better garment cut-outs — 2026-12-04 — <name>
 
