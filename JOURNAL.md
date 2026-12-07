@@ -1,7 +1,8 @@
 # ClothSeeker project journal
 
 The updates to the project: what changed, when, and who did it. Each update has a short summary and a
-dated log of the steps in it.
+dated log of the steps in it. The name on an update is whoever wrote its commits in the git history
+(`git log --author=…`); a log line names anyone else who added to it.
 
 **Adding to it:** when you finish a piece of work, add a dated line to the log of the update it belongs to,
 or start a new update at the top (title, dates, your name, a summary of one to four points).
@@ -33,7 +34,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-12-07 — CI test time limit raised; CI green again (lint, typecheck, unit, integration, build, E2E).
 - 2026-12-07 — PR #3 merged; `restructure-ui-models` deleted.
 
-### AI-drawn back for uploaded garments — 2026-12-07 — Md Shihab Uddin
+### AI-drawn back for uploaded garments — 2026-12-07 — Tonmoy Biswas
 
 - The back of an uploaded garment is drawn by AI (FLUX.2 klein on Cloudflare) instead of being the front mirrored: the hood seen from behind, no pocket or drawstrings, the same colour bands.
 - Each drawing is checked against the front (outline, shape, colours) and used only when it matches; otherwise the mirrored back is kept. Off by default (`GARMENT_BACK_PROVIDER=cloudflare` turns it on).
@@ -56,7 +57,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-12-04 — "AI studio offline" message; slow Gemini models skipped after 20 s; logo check alongside the photo reading.
 - 2026-12-04 — IS-Net cut-out for uploaded garments; back view without copied drawstrings or a pink pocket patch.
 
-### LiveRender: a realistic live mirror (in progress) — 2026-11-28 to 2026-12-04 — Md Shihab Uddin
+### LiveRender: a realistic live mirror (in progress) — 2026-11-28 to 2026-12-04 — Tonmoy Biswas
 
 - Our own small model to make the live mirror's garment look worn, trained on Kaggle.
 - The latest model is more accurate than the plain mirror but still blurry, so "Realistic" mode stays off.
@@ -67,7 +68,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-11-29 — Trainer and Kaggle runner; WebGPU actually on in the live mirror; a hidden "Realistic" button.
 - 2026-12-04 — Warp model and a sharpness check; trained on Kaggle: more accurate than the mirror, still blurry, so it stays off.
 
-### Live site — 2026-11-27 — Md Shihab Uddin
+### Live site — 2026-11-27 — Tonmoy Biswas
 
 - The store went live at https://clothseeker.vercel.app (Vercel + Supabase, Mumbai).
 - Commits / PR: `1790d86`
@@ -104,7 +105,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-11-05 — "Upload your dress" page; the AI reads the photo (type, parts, colours, style); AI ideas for uploaded garments.
 - 2026-11-08 — "Try on" button always in view; local try-on crops around the person and repaints hands in pockets.
 
-### Live try-on mirror and decorations — 2026-10-29 to 2026-11-01 — Md Shihab Uddin
+### Live try-on mirror and decorations — 2026-10-29 to 2026-11-01 — Tonmoy Biswas
 
 - Live mirror: the camera shows the customer wearing the garment, on the device only.
 - Decorations: second colour, outline, borders, taken from another dress, and print/embroidery/sequin finishes.
@@ -114,7 +115,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-10-30 — Live mirror with the real garment; decorations: second colour, outline, mirror, curved borders, taken from another dress, and finishes.
 - 2026-11-01 — Live mirror garments wrap the body, move with it and hide the person's own clothes.
 
-### Realistic design screen and men's garments — 2026-10-23 to 2026-10-26 — Md Shihab Uddin
+### Realistic design screen and men's garments — 2026-10-23 to 2026-10-26 — Tonmoy Biswas
 
 - Design on the real garment photo, with AI style pictures; prints follow folds and shading.
 - Garment types (dresses, shirts, panjabis) and Women's/Men's sections.
@@ -124,7 +125,7 @@ or start a new update at the top (title, dates, your name, a summary of one to f
 - 2026-10-25 — Men's shirts and panjabis; prints over the whole garment and all-over prints that follow the folds.
 - 2026-10-26 — AI rounds survive Cloudflare's daily limit; the AI box does only what's asked; IDM-VTON try-on first.
 
-### Team tools, AI design, try-on and quotes (phases 5–8) — 2026-10-09 to 2026-10-11 — Md Shihab Uddin
+### Team tools, AI design, try-on and quotes (phases 5–8) — 2026-10-09 to 2026-10-11 — Tonmoy Biswas
 
 - Production flow for the team: acceptance, refunds, QC, shipping.
 - AI design box, virtual try-on, starting a design from a photo or description, tailoring quotes.
