@@ -29,7 +29,7 @@ test.describe("@supabase start a design", () => {
     await expect(page.getByRole("button", { name: "Save design" })).toBeVisible();
   });
 
-  test("from a description: the matched dress opens with four AI ideas on the way", async ({ page }) => {
+  test("from a description: the matched dress opens with two AI ideas on the way", async ({ page }) => {
     test.setTimeout(90_000);
     await signUpFreshCustomer(page);
     await page.goto("/design/start");
@@ -39,7 +39,7 @@ test.describe("@supabase start a design", () => {
     await expect(page.getByRole("heading", { name: "Design your Linen Wrap Dress" })).toBeVisible();
     await expect(page.getByTestId("start-info")).toContainText("We matched your description to this dress");
     const box = page.getByTestId("ai-box");
-    await expect(box.getByTestId("ai-option")).toHaveCount(4, { timeout: 30_000 });
+    await expect(box.getByTestId("ai-option")).toHaveCount(2, { timeout: 30_000 });
     await expect(page.getByTestId("ai-quota")).toHaveText("9 of 10 AI rounds left today");
   });
 

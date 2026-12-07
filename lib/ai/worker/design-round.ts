@@ -11,11 +11,12 @@ import { buildObjectKey } from "@/lib/storage/object-key";
 import { parseDesignSpec, type DesignSpec } from "@/types/design-spec";
 
 import { findBrandTerm } from "../brands";
+import { normalizeInstruction } from "../hash";
 import { knockOutWhite } from "../image-utils";
 import { AiJobRejected, AiProviderError } from "../errors";
 import { AI_LAYER_PREFIX, decorationInWords, parsePlan, planConstraints, summarizeSpec, variationToSpec, type PlannedOption } from "../plan";
 import { designRoundPayloadSchema, storedOptionsSchema, type StoredOption } from "../rounds";
-import type { ProviderImage } from "../types";
+import type { PlanSummary, ProviderImage } from "../types";
 
 import { leaseWhere, LostLease, type ClaimedJob } from "./claim";
 import type { AiWorkerDeps } from "./run";
@@ -69,6 +70,38 @@ async function referenceSpec(deps: AiWorkerDeps, job: ClaimedJob, reference: { r
   } catch {
     return null;
   }
+}
+
+/** How many earlier ideas a "Generate again" round is shown, so it doesn't repeat them. */
+export const ALREADY_SHOWN_MAX = 8;
+
+/**
+ * "Generate again" (generation > 0): the ideas already offered on this design for the same words, newest
+ * first, in the planner's vocabulary. Without them the planner gets the same request each time and
+ * answers with nearly the same designs.
+ */
+async function alreadyShown(deps: AiWorkerDeps, job: ClaimedJob, designId: string, instruction: string): Promise<PlanSummary[]> {
+  const rounds = await deps.db.aIRound.findMany({
+    where: { designId, customerId: job.customerId },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+    select: { instruction: true, options: true },
+  });
+  const wanted = normalizeInstruction(instruction);
+  const shown: PlanSummary[] = [];
+  for (const round of rounds) {
+    if (normalizeInstruction(round.instruction) !== wanted) continue;
+    const options = storedOptionsSchema.safeParse(round.options);
+    for (const option of options.success ? options.data : []) {
+      try {
+        shown.push(summarizeSpec(parseDesignSpec(option.spec)));
+      } catch {
+        // An option that no longer parses can't be repeated either.
+      }
+      if (shown.length >= ALREADY_SHOWN_MAX) return shown;
+    }
+  }
+  return shown;
 }
 
 /** Added to a summary when the variation asked for a drawn motif that couldn't be made. */
@@ -140,6 +173,7 @@ export async function runDesignRound(deps: AiWorkerDeps, job: ClaimedJob, signal
       constraints,
       current: summarizeSpec(current),
       reference: reference ? summarizeSpec(reference) : null,
+      alreadyShown: input.generation > 0 ? await alreadyShown(deps, job, input.designId, input.instruction) : [],
       seed: input.seed,
     },
     signal,

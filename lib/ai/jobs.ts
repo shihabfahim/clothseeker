@@ -14,6 +14,7 @@ import { findBrandTerm } from "./brands";
 import { recordLimitHit } from "./limit-hits";
 import { AiError, BRAND_LOGO_MESSAGE, failureMessage } from "./errors";
 import { aiInputHash, normalizeInstruction } from "./hash";
+import { pendingJob, type PendingJob } from "./queue-status";
 import { DAILY_ROUND_LIMIT, DAILY_SUBMISSION_LIMIT, QUOTA_MESSAGE, quotaFrom, startOfDhakaDay, SUBMISSION_LIMIT_MESSAGE, type AiQuota } from "./quota";
 import { designRoundPayloadSchema, designRoundResultSchema, referenceSchema, storedOptionsSchema, type DesignRoundPayload } from "./rounds";
 
@@ -256,7 +257,7 @@ async function toRoundViews(storage: StorageAdapter, rows: RoundRow[]): Promise<
 }
 
 export type JobStatus =
-  | { state: "pending"; position: "queued" | "running" }
+  | PendingJob
   | { state: "done"; round: RoundView }
   | { state: "failed"; message: string; code: string | null };
 
@@ -271,9 +272,8 @@ export async function getJobStatus(db: PrismaClient, storage: StorageAdapter, ac
   }
   switch (job.status) {
     case "QUEUED":
-      return { state: "pending", position: "queued" };
     case "RUNNING":
-      return { state: "pending", position: "running" };
+      return pendingJob(db, job.status);
     case "FAILED":
       return { state: "failed", message: failureMessage(job.errorCode), code: job.errorCode };
     case "SUCCEEDED": {

@@ -17,7 +17,9 @@ import type { PlanConstraints, PlanSummary } from "./types";
 //   4. keeps only specs that pass the same validateDesignAgainstTemplate() as a manual design.
 // So whatever a provider returns, the AI can never produce a design the template doesn't allow.
 
-export const OPTIONS_PER_ROUND = 4;
+// Two ideas a round (decided 2026-12-01): half the planner's answer and half the motif pictures, so a round comes back
+// about twice as fast. Rounds made before then keep their four options (`storedOptionsSchema` still allows 4).
+export const OPTIONS_PER_ROUND = 2;
 
 const hex = z
   .string()

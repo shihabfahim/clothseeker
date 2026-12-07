@@ -51,7 +51,7 @@ async function main() {
   for (const instruction of own ? [own] : INSTRUCTIONS) {
     await timed(
       "plan",
-      () => planner.planDesign({ instruction, images: [], constraints, current, reference: null, seed: "0".repeat(64) }, signal),
+      () => planner.planDesign({ instruction, images: [], constraints, current, reference: null, alreadyShown: [], seed: "0".repeat(64) }, signal),
       (raw) => {
         const options = parsePlan(raw);
         return { instruction, valid: options.length, options: options.map((o) => ({ title: o.title, summary: o.summary })) };
@@ -60,7 +60,7 @@ async function main() {
   }
   await timed(
     "plan with a photo",
-    () => planner.planDesign({ instruction: "Use the colours of the dress in my photo", images: [photo], constraints, current, reference: null, seed: "1".repeat(64) }, signal),
+    () => planner.planDesign({ instruction: "Use the colours of the dress in my photo", images: [photo], constraints, current, reference: null, alreadyShown: [], seed: "1".repeat(64) }, signal),
     (raw) => ({ valid: parsePlan(raw).length, titles: parsePlan(raw).map((o) => o.title) }),
   );
   await timed("read a garment photo", () => planner.readGarment(photo, signal), (raw) => ({ reading: parseGarmentReading(raw) }));

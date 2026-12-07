@@ -2,7 +2,7 @@ import { styleOptionsFor, templateStyleGroups } from "@/types/template";
 import { loadDesignContext, type DesignContext } from "@/lib/design/service";
 import { ImageValidationError, processImage } from "@/lib/media/process-image";
 import { buildOwnDress, OwnDressError, removeOwnDress } from "@/lib/own-dress/build";
-import { parseGarmentReading } from "@/lib/own-dress/read";
+import { parseGarmentReading, type GarmentReading } from "@/lib/own-dress/read";
 import { customerSketchRenderPrefix } from "@/lib/design/validate";
 import { BUCKETS } from "@/lib/storage/buckets";
 import { buildObjectKey } from "@/lib/storage/object-key";
@@ -57,11 +57,24 @@ async function loadCandidates(deps: AiWorkerDeps, aiOnly: boolean): Promise<{ ca
 
 /** The customer's dress photo, refused (and flagged for the team) when it shows a clothing brand's logo. */
 async function checkedPhoto(deps: AiWorkerDeps, job: ClaimedJob, referenceKey: string | null, signal: AbortSignal): Promise<ProviderImage> {
+  if (!referenceKey) {
+    throw new AiJobRejected("INTERNAL");
+  }
+  const image = await loadPhoto(deps, referenceKey);
+  await refuseBrandLogo(deps, job, referenceKey, image, signal);
+  return image;
+}
+
+async function loadPhoto(deps: AiWorkerDeps, referenceKey: string | null): Promise<ProviderImage> {
   const data = referenceKey ? await deps.storage.get(BUCKETS.designAssets, referenceKey) : null;
   if (!data || !referenceKey) {
     throw new AiJobRejected("INTERNAL");
   }
-  const image = { data, mimeType: "image/webp" as const };
+  return { data, mimeType: "image/webp" as const };
+}
+
+/** Throws BRAND_LOGO (and flags the photo for the team) when the photo shows a clothing brand's logo. */
+async function refuseBrandLogo(deps: AiWorkerDeps, job: ClaimedJob, referenceKey: string, image: ProviderImage, signal: AbortSignal): Promise<void> {
   const logo = await deps.providers.planner.detectBrandLogos([image], signal);
   if (logo.detected) {
     await deps.db.flaggedItem.create({
@@ -75,30 +88,30 @@ async function checkedPhoto(deps: AiWorkerDeps, job: ClaimedJob, referenceKey: s
     });
     throw new AiJobRejected("BRAND_LOGO");
   }
-  return image;
 }
 
-/** "Your own dress": their photo becomes a private template of its own (lib/own-dress), to customise or order exactly. */
-async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatchPayload, signal: AbortSignal): Promise<void> {
-  const { db, storage } = deps;
-  if (!input.own || !input.referenceKey) {
-    throw new AiJobRejected("INTERNAL");
-  }
-  const photo = await checkedPhoto(deps, job, input.referenceKey, signal);
+/** The picture the own dress is made from (the photo, a product shot of it, or the drawing's rendering) and what the AI reads in it. */
+async function prepareOwnDress(
+  deps: AiWorkerDeps,
+  job: ClaimedJob,
+  own: NonNullable<DressMatchPayload["own"]>,
+  photo: ProviderImage,
+  signal: AbortSignal,
+): Promise<{ source: ProviderImage; shot: boolean; reading: GarmentReading | null }> {
   let source = photo;
   let shot = false;
-  const sketch = input.own.sketch === true;
+  const sketch = own.sketch === true;
   const garmentShot = deps.providers.garmentShot;
-  if (sketch && input.own.renderKey) {
+  if (sketch && own.renderKey) {
     // The rendering of the drawing the customer picked (a "sketch" job made it, under their own folder).
-    if (!input.own.renderKey.startsWith(customerSketchRenderPrefix(job.customerId))) throw new AiJobRejected("INTERNAL");
-    const picked = await deps.storage.get(BUCKETS.designAssets, input.own.renderKey);
+    if (!own.renderKey.startsWith(customerSketchRenderPrefix(job.customerId))) throw new AiJobRejected("INTERNAL");
+    const picked = await deps.storage.get(BUCKETS.designAssets, own.renderKey);
     if (!picked) throw new AiJobRejected("SKETCH_NOT_RENDERED");
     source = { data: picked, mimeType: "image/webp" };
   } else if (sketch) {
     // A drawing can't be cut out as it is: an image model draws the garment as a real one first. Without
     // a picture there's nothing to make (a busy service is retried: its error is thrown).
-    const raw = await deps.providers.sketch?.renderSketch(photo, input.own.note ?? null, signal);
+    const raw = await deps.providers.sketch?.renderSketch(photo, own.note ?? null, signal);
     if (!raw) throw new AiJobRejected("SKETCH_NOT_RENDERED");
     try {
       const image = await processImage(raw, "aiInput");
@@ -131,20 +144,78 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
     if (signal.aborted) throw new AiProviderError("job aborted", true, "TIMEOUT");
     deps.log?.("ai.own_dress_unread", { jobId: job.id, error: error instanceof Error ? error.name : "unknown" });
   }
+  return { source, shot, reading };
+}
+
+/** "Your own dress": their photo becomes a private template of its own (lib/own-dress), to customise or order exactly. */
+async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatchPayload, signal: AbortSignal): Promise<void> {
+  const { db, storage } = deps;
+  if (!input.own || !input.referenceKey) {
+    throw new AiJobRejected("INTERNAL");
+  }
+  const referenceKey = input.referenceKey;
+  const own = input.own;
+  const photo = await loadPhoto(deps, referenceKey);
+  // The logo check runs alongside the picture and the reading instead of before them (it took 5–8 s on its
+  // own): a logo still refuses the job, and nothing made meanwhile is kept.
+  const [logo, prepared] = await Promise.allSettled([refuseBrandLogo(deps, job, referenceKey, photo, signal), prepareOwnDress(deps, job, own, photo, signal)]);
+  if (logo.status === "rejected") throw logo.reason;
+  if (prepared.status === "rejected") throw prepared.reason;
+  const { source, shot, reading } = prepared.value;
+  const sketch = own.sketch === true;
   if (signal.aborted) {
     throw new AiProviderError("job aborted", true, "TIMEOUT");
   }
+  // The garment told apart from its backdrop by a model, when one is set up (a help: without an answer
+  // it's cut out by colour, as before).
+  let matte = null;
+  if (deps.providers.garmentCutout) {
+    try {
+      matte = await deps.providers.garmentCutout.matte(source.data, signal);
+    } catch (error) {
+      if (signal.aborted) throw new AiProviderError("job aborted", true, "TIMEOUT");
+      deps.log?.("ai.own_dress_no_matte", { jobId: job.id, error: error instanceof Error ? error.name : "unknown" });
+    }
+  }
+  // The back drawn by an image model from the framed front, when one is set up (a help: refused, failing
+  // or not matching the front, the back is the front mirrored). Its picture is untrusted: re-encoded and
+  // checked like any upload, then cut out with the segmentation model when there is one.
+  const backDrawer = deps.providers.garmentBack;
+  const cutout = deps.providers.garmentCutout;
+  const drawBack = backDrawer
+    ? async (front: Buffer, attempt: number) => {
+        let raw: Buffer | null = null;
+        try {
+          raw = await backDrawer.drawBack({ data: front, mimeType: "image/jpeg" }, signal, attempt);
+        } catch (error) {
+          if (signal.aborted) throw new AiProviderError("job aborted", true, "TIMEOUT");
+          deps.log?.("ai.own_dress_no_back", { jobId: job.id, error: error instanceof Error ? error.name : "unknown" });
+        }
+        if (!raw) return null;
+        let image;
+        try {
+          image = await processImage(raw, "aiInput");
+        } catch (error) {
+          if (error instanceof ImageValidationError) return null;
+          throw error;
+        }
+        const backMatte = cutout ? await cutout.matte(image.data, signal).catch(() => null) : null;
+        return { image: image.data, matte: backMatte };
+      }
+    : undefined;
   let built;
   try {
     built = await buildOwnDress(db, storage, {
       customerId: job.customerId,
-      referenceKey: input.referenceKey,
+      referenceKey,
       photo: source.data,
-      garmentType: input.own.garmentType,
-      exact: input.own.exact,
+      garmentType: own.garmentType,
+      exact: own.exact,
       reading,
       shot,
       sketch,
+      matte,
+      drawBack,
     });
   } catch (error) {
     if (error instanceof OwnDressError) throw new AiJobRejected("GARMENT_NOT_FOUND");
@@ -160,7 +231,7 @@ async function runOwnDress(deps: AiWorkerDeps, job: ClaimedJob, input: DressMatc
     if (finished.count !== 1) {
       throw new LostLease();
     }
-    deps.log?.("ai.start_own_dress", { jobId: job.id, exact: input.own.exact, read: reading !== null, boxed: reading?.box != null, parts: reading?.parts.length ?? 0, shot, sketch });
+    deps.log?.("ai.start_own_dress", { jobId: job.id, exact: input.own.exact, read: reading !== null, boxed: reading?.box != null, parts: reading?.parts.length ?? 0, shot, sketch, matte: matte !== null, backDrawn: built.backDrawn, backChecks: built.backChecks.map((c) => (c ? `${c.overlap.toFixed(2)}/${c.aspectChange.toFixed(2)}/${c.sameColours.toFixed(2)}` : "no-garment")).join(" ") });
   } catch (error) {
     // The dress belongs to this attempt only.
     await removeOwnDress(db, storage, built.productId).catch(() => undefined);

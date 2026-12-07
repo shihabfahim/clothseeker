@@ -1,7 +1,7 @@
 import sharp from "sharp";
 
 import { assignParts, type PartHint } from "./parts";
-import { findGarment, maskArea, splitGarment, type GarmentParts, type Mask, type RgbImage } from "./segment";
+import { findGarment, garmentFromMatte, maskArea, splitGarment, type GarmentParts, type Mask, type Matte, type RgbImage } from "./segment";
 
 // Lines garment photos up so every style picture of a dress has the same framing: shoulders at the
 // same height, centred, and the same shoulders-to-waist size, so the body is the same size in every
@@ -31,6 +31,16 @@ export async function readRgb(input: Buffer, width?: number): Promise<RgbImage> 
 /** A box as fractions (0–1) of the photo. */
 export type PhotoBox = { top: number; left: number; bottom: number; right: number };
 
+/** A model's matte scaled to the working size and cut at half: garment or not. */
+async function matteMask(matte: Matte, width: number, height: number): Promise<Mask> {
+  const scaled = await sharp(Buffer.from(matte.alpha), { raw: { width: matte.width, height: matte.height, channels: 1 } })
+    .resize(width, height, { fit: "fill" })
+    .extractChannel(0)
+    .raw()
+    .toBuffer();
+  return { width, height, data: Uint8Array.from(scaled, (v) => (v >= 128 ? 1 : 0)) };
+}
+
 /**
  * Segments a photo (on a smaller copy, for speed) and returns its parts in that copy's pixels. `within`
  * keeps only the garment inside that box (a little margin around it): the backdrop is still learned from
@@ -41,10 +51,11 @@ export async function analysePhoto(
   workWidth = 400,
   colours: "one" | "several" = "one",
   within?: PhotoBox,
+  matte?: Matte,
 ): Promise<{ parts: GarmentParts; scale: number }> {
   const image = await readRgb(input, workWidth);
   const meta = await sharp(input).metadata();
-  let garment = findGarment(image, { colours });
+  let garment = matte ? garmentFromMatte(await matteMask(matte, image.width, image.height)) : findGarment(image, { colours });
   if (within) {
     const margin = 0.02;
     const x0 = (within.left - margin) * image.width;
@@ -194,9 +205,10 @@ export type FramedPhoto = AlignedPhoto & {
  * part masks moved along. Unlike alignGarmentPhoto there's no catalogue framing to match, so nothing of
  * the garment is cut off or blown up. Throws SegmentationError if no garment is found.
  */
-export async function frameGarmentPhoto(input: Buffer, alignBy: AlignBy = "torso", within?: PhotoBox, hints?: readonly PartHint[]): Promise<FramedPhoto> {
-  // A customer's garment may be more than one colour (a jacket open over a shirt).
-  const { parts, scale } = await analysePhoto(input, 800, "several", within);
+export async function frameGarmentPhoto(input: Buffer, alignBy: AlignBy = "torso", within?: PhotoBox, hints?: readonly PartHint[], matte?: Matte): Promise<FramedPhoto> {
+  // A customer's garment may be more than one colour (a jacket open over a shirt). With a model's matte
+  // the garment is taken from it instead of from the colours.
+  const { parts, scale } = await analysePhoto(input, 800, "several", within, matte);
   const meta = await sharp(input).metadata();
   const sourceW = meta.width ?? 1;
   const sourceH = meta.height ?? 1;

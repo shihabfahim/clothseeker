@@ -234,6 +234,11 @@ export class GarmentCompositor {
   private readonly gaps = document.createElement("canvas");
   private readonly closer = new GapCloser();
 
+  /** The garment layer as last drawn (relit, before the shadow): its alpha is where the garment covers. */
+  get coverage(): HTMLCanvasElement {
+    return this.layer;
+  }
+
   /** `pieces`: each garment picture with its mesh; `span`: the distance between the shoulders (camera pixels). */
   draw(context: CanvasRenderingContext2D, frame: CanvasImageSource, width: number, height: number, pieces: readonly { image: CanvasImageSource; triangles: readonly Triangle[] }[], span: number) {
     for (const canvas of [this.layer, this.shade]) {

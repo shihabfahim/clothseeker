@@ -21,7 +21,7 @@ This replaces the original marketplace brief (decided 2026-10-06): seller onboar
 - Customers may customize a ClothSeeker template.
 - A design may start from a shop dress, a customer-uploaded dress photo, or a written description.
 - Manual design supports per-part color/pattern, text, permitted images/logos, decorations, and style options: neckline, sleeve length, dress length.
-- AI design accepts text plus up to 3 photos and returns 4 options per round.
+- AI design accepts text plus up to 3 photos and returns 2 options per round (4 until 2026-12-01).
 - Customers can pick an option, generate again, or give a new instruction that references an option (e.g. "like option 2 but darker").
 - Every AI round is retained. A selected AI result becomes editable DesignSpec layers.
 - Virtual try-on is optional and runs only after explicit consent.
@@ -43,9 +43,10 @@ This replaces the original marketplace brief (decided 2026-10-06): seller onboar
 | Design canvas | Fabric.js |
 | AI abstraction | Provider interfaces in `lib/ai/` |
 | PlannerProvider | Gemini free tier: text/images, structured JSON, dress matching, brand-logo checking. An open model on the worker's own machine (Qwen3.5-4B in llama.cpp) can stand in when Gemini can't answer, or replace it (`PLANNER_FALLBACK=local` / `PLANNER_PROVIDER=local`, approved 2026-11-13) |
-| ImageProvider | Cloudflare Workers AI or Hugging Face. Also turns a customer's drawing into a realistic garment photo (`SketchRenderer`, `SKETCH_PROVIDER`, approved 2026-11-15) |
+| ImageProvider | Cloudflare Workers AI or Hugging Face. Also turns a customer's drawing into a realistic garment photo (`SketchRenderer`, `SKETCH_PROVIDER`, approved 2026-11-15) and draws the back of a customer's own garment from its front (`GarmentBackProvider`, `GARMENT_BACK_PROVIDER`, added 2026-12-04; checked against the front, the mirrored back is the fallback) |
 | TryOnProvider | Public Hugging Face Space/API, or CatVTON on the worker's own machine (`TRYON_PROVIDER=local`, approved 2026-11-02) |
 | GarmentModelProvider | The 3D view: TripoSR on the worker's own machine (`MODEL3D_PROVIDER=local`, added 2026-11-15 when the user asked for the 3D preview); `<model-viewer>` shows it in the browser |
+| GarmentCutoutProvider | Cutting a customer's own garment out of its photo: IS-Net general use on the worker's own machine (`GARMENT_CUTOUT_PROVIDER=local`, `onnxruntime-node`, added 2026-12-01 when the colour rule lost a hoodie's light blue band); the colour rule is the default and the fallback |
 | Background removal | `@imgly/background-removal` (in the browser) |
 | Payments / shipping | Sandbox/mock payment gateway; mocked courier updates |
 | Deployment | Vercel Hobby + Supabase |
@@ -83,7 +84,7 @@ Do not introduce a paid service without explicit approval.
 Defined once in `types/` as a Zod schema, with an inferred TypeScript type.
 
 ### AI
-- `AIRound` = instruction + attachments + 4 option outputs + `chosenIndex`. Outputs are stored privately; keep storage keys, not public URLs.
+- `AIRound` = instruction + attachments + 2 option outputs (older rounds have 4) + `chosenIndex`. Outputs are stored privately; keep storage keys, not public URLs.
 - Maximum **10 rounds per customer per day**.
 - Cache by a deterministic input hash.
 - Never call AI providers from the browser. All provider work runs in the worker via `ai_jobs`.
@@ -149,7 +150,7 @@ docs/developers/
 | 9 | Hardening + deployment |
 | 10 | Documentation guides |
 
-**Current status:** Phase 8 complete (2026-10-10). Next: Phase 9, which waits for explicit approval. Update this line when a phase passes its Finish Gate.
+**Current status:** Phase 8 complete (2026-10-10). Phase 9's deployment part is done (2026-11-27, live at https://clothseeker.vercel.app); its hardening part waits for explicit approval. Update this line when a phase passes its Finish Gate.
 
 ## Implementation conventions (established in Phase 0)
 
@@ -226,9 +227,9 @@ docs/developers/
   - Unsaved media is deleted after 24 h by the audited, idempotent `cleanupTryOnMedia`. Deleting sets `deletedAt`; rows are never hard-deleted.
   - A design edit only marks a try-on stale (`isTryOnStale`). Never rerun automatically.
   - The limit is 5 per Dhaka day. `TryOnProvider` defaults to the fake; `huggingface` calls free public Spaces: rough preview, a tiny shared GPU allowance, and photos leave our systems.
-- **On-device vision** (`lib/vision/*`, [docs/developers/live-try-on.md](docs/developers/live-try-on.md)): Hugging Face models, plus RTMPose from OpenMMLab's own zip (all pinned by SHA-256, `pnpm vision:fetch` → `public/vision/`, never committed; the live mirror's body is RTMPose-s in a tracked crop, the photo checks keep MoveNet, whose scores their rules were tuned on) run in a Web Worker with ONNX Runtime Web; the live mirror and photo checks never upload camera frames. Keep fitting/decoding pure and unit-tested; browser-only code (canvas, worker) stays at the edges.
+- **On-device vision** (`lib/vision/*`, [docs/developers/live-try-on.md](docs/developers/live-try-on.md)): Hugging Face models, plus RTMPose from OpenMMLab's own zip (all pinned by SHA-256, `pnpm vision:fetch` → `public/vision/`, never committed; the live mirror's body is RTMPose-s in a tracked crop, the photo checks keep MoveNet, whose scores their rules were tuned on) run in a Web Worker with ONNX Runtime Web; the live mirror and photo checks never upload camera frames. Keep fitting/decoding pure and unit-tested; browser-only code (canvas, worker) stays at the edges. `ORT_FILES` must be the runtime files the installed ONNX Runtime's builds load (1.30: "asyncify"; with the wrong ones WebGPU silently falls back to WebAssembly, `vision:fetch` now checks). Exports for WebGPU stay float32 (float16 needs shader-f16, missing on many devices).
 - **Live mirror realism** ([docs/developers/live-try-on.md](docs/developers/live-try-on.md)): the garment is fitted per side to the person mask's outline (`measureOutline`/`fitToOutline`), the hem swings (`ClothSway`), and uncovered own clothes become skin or backdrop (`lib/vision/mirror/uncover.ts`). Never paint skin below the upper chest (no bare torso where a garment doesn't reach). Check changes on the fake-camera videos, standing and moving.
-- **Local try-on** (`TRYON_PROVIDER=local`, `lib/ai/providers/tryon-local.ts`, set up with `pnpm tryon:setup`): CatVTON in a Python process the worker keeps loaded (`worker/local-tryon/catvton_server.py`); the worker masks the body itself (`lib/tryon/mask.ts`: above the hips the mask hugs the person's outline so their shape is kept; wrists of hands in sight (a hand in a pocket is repainted) and hair over the shoulders stay: both read from the body-parts model (`NodeVision.bodyParts`, `lib/tryon/parts.ts`), with the colour rules `hairMask`/`visibleHands` only when it can't be read), crops around the person (`tryOnCrop`, so they fill the model's 384×512 picture) and blends only the mask back. Models are pinned by commit and SHA-256, safetensors only, in `~/.cache/clothseeker/local-tryon` (never in the repo: it's on iCloud). The Python gets no worker secrets and runs offline. On the 8 GB Mac keep its memory settings (sliced fp32-score attention, encoder on CPU, MPS cap); the CatVTON weights are non-commercial. Speed settings are env vars passed with each job (`LOCAL_TRYON_SAMPLER` lcm/unipc/ddim, `LOCAL_TRYON_STEPS`, `LOCAL_TRYON_GUIDED`: the share of the steps that run the second, guidance pass). The default `lcm` adds the LCM-LoRA to the UNet: keep 8 steps with guidance on every step (fewer steps or no guidance gave washed-out or split garments).
+- **Local try-on** (`TRYON_PROVIDER=local`, `lib/ai/providers/tryon-local.ts`, set up with `pnpm tryon:setup`): CatVTON in a Python process the worker keeps loaded (`worker/local-tryon/catvton_server.py`); the worker masks the body itself (`lib/tryon/mask.ts`: above the hips the mask hugs the person's outline so their shape is kept; wrists of hands in sight (a hand in a pocket is repainted) and hair over the shoulders stay: both read from the body-parts model (`NodeVision.bodyParts`, `lib/tryon/parts.ts`), with the colour rules `hairMask`/`visibleHands` only when it can't be read), crops around the person (`tryOnCrop`, so they fill the model's 384×512 picture) and blends only the mask back. Models are pinned by commit and SHA-256, safetensors only, in `~/.cache/clothseeker/local-tryon` (never in the repo: it's on iCloud). The Python gets no worker secrets and runs offline. On the 8 GB Mac keep its memory settings (sliced fp32-score attention, MPS cap; the VAE goes onto the GPU only while it works, whole pictures, never tiles, with the cap raised just for it: `Pictures`); the CatVTON weights are non-commercial. Speed settings are env vars passed with each job (`LOCAL_TRYON_SAMPLER` lcm/unipc/ddim, `LOCAL_TRYON_STEPS`, `LOCAL_TRYON_GUIDED`: the share of the steps that run the second, guidance pass). The default `lcm` adds the LCM-LoRA to the UNet: keep 8 steps with guidance on every step (fewer steps or no guidance gave washed-out or split garments).
 - **Local planner** (`lib/ai/providers/planner-local.ts`, `llama-server.ts`, set up with `brew install llama.cpp` and `pnpm llm:setup`, [docs/developers/ai-pipelines.md](docs/developers/ai-pipelines.md)): Qwen3.5-4B in a `llama-server` process the worker starts and stops (127.0.0.1 only, offline, no worker secrets). It reuses the Gemini planner's instructions and answer shapes (exported from `gemini.ts`; change them there, once), held to the shape by a grammar (`toJsonSchema`), and its answers go through the same validators. `FallbackPlanner` hands a request over only when the hosted planner failed to answer, never one it blocked. Big local models take turns in memory through `ModelSlot`: give any new one the slot.
 - **Try-on fit** (`lib/fit/fit.ts`, `lib/fit/measure.ts`, pure, shared by browser and worker): the customer types only their height; body girths are *measured* from their try-on photo in the browser (front widths × a typical depth ratio; a hidden waist and men's neck are guessed and marked); sizes come from the size chart; lengths from the design's length option or `Product.lengthCm`. The job's `fit` (with `girthsCm`) is part of the cache key and recorded on `TryOnResult.fit`, cleared when the result is deleted. Height and measurements are personal data: `body_profiles` (height only) only on explicit opt-in, never logged.
 - Try-on photos are checked by `TryOnPhotoChecker` (`AiProviders.photoCheck`): with real try-on, the on-device models in the worker (`LocalPhotoChecker`); the browser runs the same rules before upload (`lib/vision/photo/photo-check.ts`). Never send try-on photos to Gemini. Per-job-type timeouts go in `AiWorkerDeps.timeoutsMs`.
@@ -247,7 +248,7 @@ docs/developers/
 
 - **Disputes:** customers report problems with delivered items for 14 days (`DISPUTE_WINDOW_DAYS`) via `openDispute`. The team resolves them through `resolveDispute` → `moveItemAsAdmin` (refunds use `planItemRefunds`/`settleRefunds`). Evidence views never include address or phone.
 - **Audit:** `writeAudit` stores `actorRole`, so entries keep their meaning after an account is deleted. System sweeps write `actorId: null, actorRole: "SYSTEM"`. New admin pages, actions and routes must call `requireAdmin()` (or check `role !== "ADMIN"`); a test scans `app/admin/**` and fails otherwise.
-- **AI health:** refusals by a daily limit call `recordLimitHit` after the refused transaction. Workers write `worker_heartbeats` each poll.
+- **AI health:** refusals by a daily limit call `recordLimitHit` after the refused transaction. Workers write `worker_heartbeats` every 10 s on a timer (also during long jobs). Job status checks return `pendingJob(...)` (`workerOnline`), and every waiting screen uses `OfflineWatch` (`lib/ai/offline.ts`) to say the AI studio is offline after 15 s instead of polling for minutes.
 - **Build output** goes to `.next.nosync` locally (iCloud ignores `*.nosync`); Vercel keeps `.next`.
 - **Emails** use the outbox (`lib/notifications`):
   - Queue with `notify(tx, …)` in the event's transaction; item-status emails come automatically from `transitionItems` (`itemNotificationKind`).
@@ -268,6 +269,21 @@ docs/developers/
 - **Surfaces:** cards are `rounded-2xl border bg-card` (or `Card`); smaller tiles inside them `rounded-xl`.
 - **Chosen states:** pills and tabs `border-primary bg-primary text-primary-foreground`; tiles `border-primary ring-1 ring-primary`; picture thumbnails `ring-2 ring-brand`.
 - **Form controls:** `Input`, `NativeSelect`/`nativeSelectClass` and `Textarea`/`textareaClass`, never hand-written control classes. A file picker that looks like a button is a `<label>` with `buttonVariants({ variant: "outline" })` around an `sr-only` input.
+
+## Implementation conventions (LiveRender, 2026-11-28)
+
+- **LiveRender** ([ml/live-render](ml/live-render/README.md)): our own small network that repaints the live mirror's garment so it looks worn ("Realistic (beta)", WebGPU only), trained by distillation from the local try-on (CatVTON) on AI-generated people only. Training code lives in `ml/live-render/` (never deployed); its Python env is `~/.cache/clothseeker/live-render/venv`, its data `~/.cache/clothseeker/live-render/data` (never in the repo).
+- The live mirror's per-frame drawing is `MirrorFrame` (`lib/vision/mirror/frame.ts`), used by the mirror **and** the training data (`ml/live-render/data/mirror-page.ts`): change it in one place, and the crop box (`renderBox`) must stay equal to `prepare.py`'s `crop_box`.
+- `LIVE_RENDER_MODEL` (`lib/vision/runtime/assets.ts`) stays null until a trained model beats the plain mirror on held-out people; our own model file is kept in the repo (`local: true`), pinned by SHA-256. It inherits CatVTON's non-commercial licence.
+- The data collector (`ml/live-render/data/collect.sh`) uses the local try-on model and part of the shared Cloudflare allowance (capped per day): don't run the local worker's try-on or planner alongside it.
+
+## Implementation conventions (deployment, 2026-11-27)
+
+- **Live:** https://clothseeker.vercel.app: Vercel Hobby project `cloth-seekers/clothseeker` (region `bom1`, `vercel.json`) and Supabase project `clothseeker` (ref `nstrxbvjwdziizufznps`, `ap-south-1`). See [docs/developers/deployment.md](docs/developers/deployment.md).
+- **Production secrets** live only in `.env.hosted.nosync` on the Mac mini (git ignores `.env*`, iCloud skips `*.nosync`) and as sensitive Vercel variables. Never name it `.env.production.local`: Next.js, Prisma and the worker would load it on their own. Run anything against the live site with `pnpm hosted <command>` (`scripts/hosted.ts`); the live site's worker is `pnpm worker:hosted`.
+- **Schema changes:** `pnpm hosted prisma migrate deploy` before the code that needs them reaches `main`. Sign-in settings and buckets: `supabase config push --project-ref …` (the `[remotes.production]` block in `supabase/config.toml` holds the live values).
+- **Vercel CLI:** pin a version (`npx --yes vercel@65.15.0`); `vercel env add NAME --environment production --sensitive`, values piped from the file, never typed. The CLI ignores `.gitignore`: `.vercelignore` keeps secrets and local builds out of uploads, so keep the two in step. Vercel uses the pinned pnpm through Corepack (`ENABLE_EXPERIMENTAL_COREPACK=1`).
+- `supabase projects api-keys` masks secret keys unless `--reveal` is passed. The Supabase CLI may default to JSON output and refuse to prompt: pass `--output-format text` for interactive commands.
 
 ## Mapping the original build guide
 
@@ -308,10 +324,10 @@ Run everything and fix all errors. Write or update tests for the changed busines
 - The worker runs only while the Mac mini is on. Jobs must survive restarts (stuck-job recovery).
 - Clients poll job status. Realtime subscriptions are optional, for later.
 - Gemini's **free tier may use submitted prompts/images to improve Google's products**. Fine for testing with our own photos; before real customers use AI photo uploads, switch to a paid tier or disclose it in the privacy policy.
-- The local try-on takes about 50 seconds on the 8 GB Mac with its default settings (few-step `lcm`, measured 2026-11-14; UniPC took 88–111 s, the first DDIM settings 2–2.5 minutes). It competes with the local Supabase stacks for memory; one at a time.
+- The local try-on takes 30–38 seconds on the 8 GB Mac with its default settings (few-step `lcm` and the VAE on the GPU, measured 2026-12-01; about 50 s before the VAE moved; UniPC took 88–111 s, the first DDIM settings 2–2.5 minutes). It competes with the local Supabase stacks for memory; one at a time.
 - The local planner writes about 13 tokens a second on the 8 GB Mac: a design plan takes about 105 s (Gemini: 3–10 s), so it is a stand-in for Gemini, not a replacement for speed. It and the try-on model can't both be loaded; switching costs 10–20 s.
 - The local 3D model takes about 15 s a garment on the 8 GB Mac once loaded (25–30 s for the first), about 3 GB at peak. Its back and sides are invented from the front picture.
-- With `GARMENT_SHOT_PROVIDER=cloudflare` or `SKETCH_PROVIDER=cloudflare`, customers' own garment photos or drawings are sent to Cloudflare Workers AI (off by default). Check its terms and disclose it before real customers use it.
+- With `GARMENT_SHOT_PROVIDER=cloudflare`, `SKETCH_PROVIDER=cloudflare` or `GARMENT_BACK_PROVIDER=cloudflare`, customers' own garment photos, drawings or garment pictures are sent to Cloudflare Workers AI (off by default). Check its terms and disclose it before real customers use it.
 - Free try-on Spaces give a rough preview and a tiny daily GPU allowance shared by the whole store (feasibility results in `docs/developers/try-on.md`). Real traffic needs a paid or self-hosted try-on model.
 
 ## Decided
@@ -322,6 +338,7 @@ Run everything and fix all errors. Write or update tests for the changed busines
 - **Any try-on photo with a person in it is used** (decided 2026-11-02): only a photo where no shoulders are found is refused. Selfies, half-body, landscape, side views, dim light and group photos are accepted.
 - **A customer's own dress from their photo** (decided 2026-11-02): after uploading a dress photo the customer chooses *Make this exact dress*, *Customize this dress* (colours and add-ons on their own dress, not its cut) or *Start from our closest dress*. Their own dress is a private product only they can design on, priced by the team through a quote.
 - **Borders are priced per motif** (decided 2026-10-30): a repeated decoration costs one decoration add-on for each motif, because each is printed or stitched separately.
+- **Two pictures per AI round and per drawing** (decided 2026-12-01, for speed): the AI design box returns 2 options a round (`OPTIONS_PER_ROUND`) and "From a drawing" makes 2 photos (`SKETCH_RENDERS`). Rounds made before keep their 4 options.
 
 ## Open decisions (resolve before the phase that needs them)
 

@@ -1,6 +1,7 @@
 import type { WorkerEnv } from "@/lib/env/schema";
 
-import { CloudflareGarmentShot, CloudflareImage, CloudflareSketch } from "./providers/cloudflare";
+import { CloudflareGarmentBack, CloudflareGarmentShot, CloudflareImage, CloudflareSketch } from "./providers/cloudflare";
+import { LocalGarmentCutout, localCutoutPaths, localCutoutReady } from "./providers/cutout-local";
 import { FakeGarmentModel, FakeImage, FakePhotoChecker, FakePlanner, FakeSketch, FakeTryOn } from "./providers/fake";
 import { GeminiGarmentShot, GeminiPlanner, GeminiSketch } from "./providers/gemini";
 import { LlamaServerProcess } from "./providers/llama-server";
@@ -50,6 +51,9 @@ type ProviderEnv = Pick<
   | "LOCAL_TRYON_WIDTH"
   | "MODEL3D_PROVIDER"
   | "LOCAL_3D_DIR"
+  | "GARMENT_CUTOUT_PROVIDER"
+  | "LOCAL_CUTOUT_DIR"
+  | "GARMENT_BACK_PROVIDER"
 >;
 
 export class AiConfigError extends Error {
@@ -179,5 +183,36 @@ export function getAiProviders(env: ProviderEnv, onPlannerFallback?: (task: stri
     garmentModel = new FakeGarmentModel(env.AI_FAKE_DELAY_MS);
   }
 
-  return { planner, image, tryOn, photoCheck, sketch, garmentModel, ...(garmentShot ? { garmentShot } : {}) };
+  // Cutting customers' own garments out of their photos: a segmentation model on this machine, or (none)
+  // the colour rule in lib/garment-photo.
+  let garmentCutout;
+  if (env.GARMENT_CUTOUT_PROVIDER === "local") {
+    const paths = localCutoutPaths(env.LOCAL_CUTOUT_DIR);
+    if (!localCutoutReady(paths)) {
+      throw new AiConfigError("The garment cut-out model isn't set up: run `pnpm cutout:setup` (needed when GARMENT_CUTOUT_PROVIDER=local)");
+    }
+    garmentCutout = new LocalGarmentCutout({ model: paths.model, slot });
+  }
+
+  // The back of customers' own garments: drawn by FLUX.2 klein from the front picture, or (none) the
+  // front mirrored.
+  let garmentBack;
+  if (env.GARMENT_BACK_PROVIDER === "cloudflare") {
+    if (!env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_API_TOKEN) {
+      throw new AiConfigError("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required when GARMENT_BACK_PROVIDER=cloudflare");
+    }
+    garmentBack = new CloudflareGarmentBack({ accountId: env.CLOUDFLARE_ACCOUNT_ID, apiToken: env.CLOUDFLARE_API_TOKEN, model: env.CLOUDFLARE_SHOT_MODEL });
+  }
+
+  return {
+    planner,
+    image,
+    tryOn,
+    photoCheck,
+    sketch,
+    garmentModel,
+    ...(garmentShot ? { garmentShot } : {}),
+    ...(garmentCutout ? { garmentCutout } : {}),
+    ...(garmentBack ? { garmentBack } : {}),
+  };
 }

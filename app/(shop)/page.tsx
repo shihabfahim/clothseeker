@@ -11,7 +11,7 @@ import { getFilterOptions, listProducts } from "@/lib/shop/catalog";
 
 const STEPS = [
   { icon: Palette, title: "Choose or design", text: "Buy a piece as it is, or change its colours, patterns and details by hand." },
-  { icon: Sparkles, title: "Ask for ideas", text: "Describe what you want, add photos, and pick from four designs each time." },
+  { icon: Sparkles, title: "Ask for ideas", text: "Describe what you want, add photos, and pick from two designs each time." },
   { icon: Ruler, title: "See it on you", text: "Try it on your own photo or in the live mirror, and find the size that fits." },
   { icon: Truck, title: "We make it", text: "Our tailors make your piece, check it and deliver it to your door." },
 ];

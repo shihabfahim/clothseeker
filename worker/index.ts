@@ -7,6 +7,7 @@ import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";
 
 import { getAiProviders, usesLocalPlanner } from "@/lib/ai";
+import { HEARTBEAT_EVERY_MS } from "@/lib/ai/queue-status";
 import { recordHeartbeat } from "@/lib/ai/worker/heartbeat";
 import { runAiJobs, type AiWorkerDeps } from "@/lib/ai/worker/run";
 import { createPrismaClient } from "@/lib/db/client";
@@ -49,6 +50,7 @@ async function main(): Promise<number> {
   const prisma = createPrismaClient(env.DATABASE_URL);
   let health: Server | null = null;
   let closeModels: (() => void) | undefined;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   const shutdown = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
@@ -75,6 +77,7 @@ async function main(): Promise<number> {
       providers.planner.close?.();
       providers.tryOn.close?.();
       providers.garmentModel?.close?.();
+      providers.garmentCutout?.close?.();
     };
     const ai: AiWorkerDeps = {
       db: prisma,
@@ -101,11 +104,15 @@ async function main(): Promise<number> {
       email: email.name,
       healthPort: env.WORKER_HEALTH_PORT,
     });
+    // On its own timer, not in the poll loop: a long job (a try-on, the local planner) must not make the
+    // worker look gone, or customers would be told the AI studio is offline (lib/ai/queue-status.ts).
+    const beat = () => recordHeartbeat(prisma, heartbeat).catch((error: unknown) => log.error("worker.heartbeat_failed", { error: errorName(error) }));
+    await beat();
+    heartbeatTimer = setInterval(() => void beat(), HEARTBEAT_EVERY_MS);
     while (!shutdown.signal.aborted) {
       // Each sweep is idempotent; one failing must not stop the others or the worker.
       const now = new Date();
       const sweeps: [string, () => Promise<number>][] = [
-        ["worker.heartbeat", () => recordHeartbeat(prisma, heartbeat, now).then(() => 0)],
         ["orders.expired", () => expireStalePendingOrders(prisma, storage, now)],
         ["acceptance.timed_out", () => expireOverdueAcceptances(prisma, payments, now)],
         ["refunds.settled", () => retryPendingRefunds(prisma, payments)],
@@ -139,6 +146,7 @@ async function main(): Promise<number> {
     log.error("worker.failed", { error: errorName(error) });
     return 1;
   } finally {
+    clearInterval(heartbeatTimer);
     health?.close();
     closeModels?.();
     await prisma.$disconnect();

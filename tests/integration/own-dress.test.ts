@@ -10,7 +10,7 @@ import { FAKE_LOGO_MARKER, FakeImage, FakePhotoChecker, FakePlanner, FakeSketch,
 import { createDesignRoundJob, getJobStatus } from "@/lib/ai/jobs";
 import { storedOptionsSchema } from "@/lib/ai/rounds";
 import { getStartStatus, startDesignFrom, uploadReferencePhoto } from "@/lib/ai/starts";
-import type { GarmentShotProvider, PlannerProvider, SketchRenderer } from "@/lib/ai/types";
+import type { GarmentBackProvider, GarmentCutoutProvider, GarmentShotProvider, PlannerProvider, SketchRenderer } from "@/lib/ai/types";
 import { processNextJob, type AiWorkerDeps } from "@/lib/ai/worker/run";
 import type { Actor } from "@/lib/auth/policy";
 import { getCustomizationTemplate } from "@/lib/catalog/template-loader";
@@ -21,6 +21,7 @@ import { listMyQuotes, QuoteError, requestQuote } from "@/lib/quotes/service";
 import { getProductBySlug, listProducts } from "@/lib/shop/catalog";
 import type { MemoryStorageAdapter } from "@/lib/storage/memory";
 import { parseDesignSpec } from "@/types/design-spec";
+import { parseTemplateConfig } from "@/types/template";
 
 import { storageWithTemplateAssets } from "../fixtures/design";
 import { sketchDrawing } from "../fixtures/sketch";
@@ -39,11 +40,11 @@ beforeEach(async () => {
   await createProduct({ variants: [{ size: "M", color: "Sage", priceMinor: 320_000, stock: 3 }] });
 });
 
-function deps(planner: PlannerProvider = new FakePlanner(), garmentShot?: GarmentShotProvider, sketch: SketchRenderer = new FakeSketch()): AiWorkerDeps {
+function deps(planner: PlannerProvider = new FakePlanner(), garmentShot?: GarmentShotProvider, sketch: SketchRenderer = new FakeSketch(), garmentCutout?: GarmentCutoutProvider, garmentBack?: GarmentBackProvider): AiWorkerDeps {
   return {
     db,
     storage,
-    providers: { planner, image: new FakeImage(), tryOn: new FakeTryOn(), photoCheck: new FakePhotoChecker(), sketch, ...(garmentShot ? { garmentShot } : {}) },
+    providers: { planner, image: new FakeImage(), tryOn: new FakeTryOn(), photoCheck: new FakePhotoChecker(), sketch, ...(garmentShot ? { garmentShot } : {}), ...(garmentCutout ? { garmentCutout } : {}), ...(garmentBack ? { garmentBack } : {}) },
     workerId: "worker-a",
     timeoutMs: 30_000,
     backoffMs: () => 0,
@@ -57,12 +58,12 @@ async function ownDress(
   customer: Actor,
   exact: boolean,
   photo?: Buffer,
-  options: { garmentType?: string; planner?: PlannerProvider; garmentShot?: GarmentShotProvider; sketch?: { note?: string; renderer?: SketchRenderer } } = {},
+  options: { garmentType?: string; planner?: PlannerProvider; garmentShot?: GarmentShotProvider; sketch?: { note?: string; renderer?: SketchRenderer }; garmentCutout?: GarmentCutoutProvider; garmentBack?: GarmentBackProvider } = {},
 ) {
   const reference = await uploadReferencePhoto(storage, customer, photo ?? (await dressPhoto()));
   const fromSketch = options.sketch ? { sketch: true, note: options.sketch.note } : {};
   const { jobId } = await startDesignFrom(db, storage, customer, { mode: "own", referenceKey: reference.key, garmentType: options.garmentType ?? "auto", exact, ...fromSketch });
-  await processNextJob(deps(options.planner, options.garmentShot, options.sketch?.renderer));
+  await processNextJob(deps(options.planner, options.garmentShot, options.sketch?.renderer, options.garmentCutout, options.garmentBack));
   return { jobId, referenceKey: reference.key, status: await getStartStatus(db, storage, customer, jobId) };
 }
 
@@ -163,7 +164,7 @@ describe("your own dress from a photo", () => {
     expect(await db.product.findUniqueOrThrow({ where: { id: status.result.productId } })).toMatchObject({ name: "Your dress", garmentType: "dress" });
   });
 
-  it("gets AI ideas like our dresses: four options on the customer's own dress, its cut kept", async () => {
+  it("gets AI ideas like our dresses: two options on the customer's own dress, its cut kept", async () => {
     const ava = await createUser();
     const { productId, designId } = await built(ava);
     const design = await db.design.findUniqueOrThrow({ where: { id: designId } });
@@ -171,7 +172,7 @@ describe("your own dress from a photo", () => {
     expect(await processNextJob(deps())).toBe(true);
     const status = await getJobStatus(db, storage, ava, queued.jobId);
     if (status.state !== "done") throw new Error(`expected done, got ${JSON.stringify(status)}`);
-    expect(status.round.options).toHaveLength(4);
+    expect(status.round.options).toHaveLength(2);
 
     const context = await loadDesignContext(db, storage, productId, { viewerId: ava.id });
     if (!context) throw new Error("no context");
@@ -234,6 +235,80 @@ describe("your own dress from a photo", () => {
     await expect(requestQuote(db, storage, ava, { designId: design.id, notes: "" })).rejects.toBeInstanceOf(QuoteError);
   });
 
+  it("cuts the garment out with the segmentation model when there is one, and by colour when it fails", async () => {
+    // A stand-in model: whatever differs from the photo's corner is the garment.
+    const calls: number[] = [];
+    const model: GarmentCutoutProvider = {
+      name: "test-cutout",
+      async matte(image) {
+        calls.push(image.length);
+        const { data, info } = await sharp(image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        const alpha = new Uint8Array(info.width * info.height);
+        for (let p = 0; p < alpha.length; p += 1) {
+          const d = Math.abs((data[p * 3] ?? 0) - (data[0] ?? 0)) + Math.abs((data[p * 3 + 1] ?? 0) - (data[1] ?? 0)) + Math.abs((data[p * 3 + 2] ?? 0) - (data[2] ?? 0));
+          alpha[p] = d > 40 ? 255 : 0;
+        }
+        return { width: info.width, height: info.height, alpha };
+      },
+    };
+    const ava = await createUser();
+    const withModel = await ownDress(ava, true, undefined, { garmentCutout: model });
+    expect(withModel.status.state).toBe("done");
+    expect(calls).toHaveLength(1);
+
+    const broken: GarmentCutoutProvider = {
+      name: "broken-cutout",
+      matte: () => Promise.reject(new AiProviderError("model couldn't load", false)),
+    };
+    const noah = await createUser();
+    expect((await ownDress(noah, true, undefined, { garmentCutout: broken })).status.state).toBe("done");
+  });
+
+  it("uses an image model's drawing of the back when it's the same garment, and the mirrored front otherwise", async () => {
+    const backOf = async (productId: string) => {
+      const template = await db.customizationTemplate.findFirstOrThrow({ where: { productId }, select: { config: true } });
+      return parseTemplateConfig(template.config).garmentImages.back;
+    };
+    const productOf = async (status: Awaited<ReturnType<typeof ownDress>>["status"]) => {
+      if (status.state !== "done") throw new Error(`expected done, got ${JSON.stringify(status)}`);
+      return status.result.productId;
+    };
+    // A good drawing: the front, seen from behind (mirrored) and drawn a little smaller on a wider picture.
+    const calls: number[] = [];
+    const good: GarmentBackProvider = {
+      name: "test-back",
+      async drawBack(front, _signal, variant) {
+        calls.push(variant);
+        const flipped = await sharp(front.data).flop().resize(700, 910).toBuffer();
+        return sharp({ create: { width: 900, height: 1170, channels: 3, background: "#f1f0ed" } }).composite([{ input: flipped, left: 100, top: 130 }]).png().toBuffer();
+      },
+    };
+    const ava = await createUser();
+    const drawn = await productOf((await ownDress(ava, true, undefined, { garmentBack: good })).status);
+    expect(calls).toEqual([0]);
+    expect(await backOf(drawn)).toBeTruthy();
+
+    // Not the garment (one flat colour): tried twice, then the mirrored front.
+    const wrong: number[] = [];
+    const unrelated: GarmentBackProvider = {
+      name: "test-back",
+      async drawBack(_front, _signal, variant) {
+        wrong.push(variant);
+        return sharp({ create: { width: 768, height: 1024, channels: 3, background: "#204080" } }).png().toBuffer();
+      },
+    };
+    const noah = await createUser();
+    expect((await ownDress(noah, true, undefined, { garmentBack: unrelated })).status.state).toBe("done");
+    expect(wrong).toEqual([0, 1]);
+
+    // No drawing at all (refused, no allowance): one ask, then the mirrored front.
+    const none: number[] = [];
+    const refused: GarmentBackProvider = { name: "test-back", drawBack: async (_f, _s, variant) => (none.push(variant), null) };
+    const mia = await createUser();
+    expect((await ownDress(mia, true, undefined, { garmentBack: refused })).status.state).toBe("done");
+    expect(none).toEqual([0]);
+  });
+
   it("refuses a photo with a brand logo, and one with no garment in it, leaving nothing behind", async () => {
     const ava = await createUser();
     const logo = await sharp({ create: { width: 500, height: 700, channels: 3, background: FAKE_LOGO_MARKER } }).jpeg().toBuffer();
@@ -292,7 +367,7 @@ describe("your own dress from a photo", () => {
     await expect(startDesignFrom(db, storage, ava, { mode: "own", referenceKey: reference.key, garmentType: "dress", exact: false, sketch: true, note: "x".repeat(201) })).rejects.toBeInstanceOf(AiError);
   });
 
-  it("from a drawing, in two steps: three pictures to pick from, then the picked one becomes the dress", async () => {
+  it("from a drawing, in two steps: two pictures to pick from, then the picked one becomes the dress", async () => {
     const ava = await createUser();
     const variants: (number | undefined)[] = [];
     const fake = new FakeSketch();
@@ -303,15 +378,15 @@ describe("your own dress from a photo", () => {
     await processNextJob(deps(undefined, undefined, renderer));
     const rendered = await getStartStatus(db, storage, ava, first.jobId);
     if (rendered.state !== "rendered") throw new Error(`expected renderings, got ${JSON.stringify(rendered)}`);
-    expect(rendered.renders).toHaveLength(3);
-    expect(variants).toEqual([0, 1, 2]);
+    expect(rendered.renders).toHaveLength(2);
+    expect(variants).toEqual([0, 1]);
     for (const render of rendered.renders) expect(render.key).toMatch(new RegExp(`^${ava.id}/sketch-renders/`));
-    // The same drawing and note give the same pictures; "show me three more" makes a new set.
+    // The same drawing and note give the same pictures; "show me two more" makes a new set.
     expect((await startDesignFrom(db, storage, ava, { mode: "sketch", referenceKey: drawing.key, note: "Navy linen" })).cached).toBe(true);
     const more = await startDesignFrom(db, storage, ava, { mode: "sketch", referenceKey: drawing.key, note: "Navy linen", round: 1 });
     expect(more.cached).toBe(false);
     await processNextJob(deps(undefined, undefined, renderer));
-    expect(variants).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(variants).toEqual([0, 1, 2, 3]);
 
     // The picked picture is built as it is: no rendering again.
     const picked = rendered.renders[1]?.key ?? "";
@@ -319,7 +394,7 @@ describe("your own dress from a photo", () => {
     await processNextJob(deps(undefined, undefined, renderer));
     const status = await getStartStatus(db, storage, ava, built.jobId);
     if (status.state !== "done") throw new Error(`expected done, got ${JSON.stringify(status)}`);
-    expect(variants).toHaveLength(6);
+    expect(variants).toHaveLength(4);
     const product = await db.product.findUniqueOrThrow({ where: { id: status.result.productId } });
     expect(product.description).toContain("AI rendering of the customer's sketch");
     expect(await db.design.findUniqueOrThrow({ where: { id: status.result.designId } })).toMatchObject({ referencePhotoKey: drawing.key, status: "DRAFT", referenceIsDrawing: true });
@@ -342,7 +417,7 @@ describe("your own dress from a photo", () => {
     const nothing = await startDesignFrom(db, storage, ava, { mode: "sketch", referenceKey: drawing.key, note: "Red silk" });
     await processNextJob(deps(undefined, undefined, refusing));
     expect(await getStartStatus(db, storage, ava, nothing.jobId)).toMatchObject({ state: "failed", code: "SKETCH_NOT_RENDERED" });
-    // Only the first set's three pictures are stored.
-    expect([...storage.objects.keys()].filter((id) => id.includes(`${ava.id}/sketch-renders/`))).toHaveLength(3);
+    // Only the first set's two pictures are stored.
+    expect([...storage.objects.keys()].filter((id) => id.includes(`${ava.id}/sketch-renders/`))).toHaveLength(2);
   });
 });

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { OFFLINE_MESSAGE, OfflineWatch } from "@/lib/ai/offline";
 import { GARMENT_TYPES } from "@/lib/catalog/garment-types";
 import { fitReport, garmentLengthCm, type TryOnFit } from "@/lib/fit/fit";
 import { girthsFromPhoto, MEASURE_PROBLEM_TEXT, type PhotoMeasure } from "@/lib/fit/measure";
@@ -125,6 +126,7 @@ export function TryOnPanel({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
+    const offline = new OfflineWatch();
     const tick = async () => {
       if (cancelled) return;
       const response = await getTryOnStatusAction(waitingJob).catch(() => null);
@@ -141,6 +143,10 @@ export function TryOnPanel({
       }
       if (job.state === "failed") {
         setPhase({ kind: "error", message: job.message });
+        return;
+      }
+      if (offline.update(job)) {
+        setPhase({ kind: "error", message: OFFLINE_MESSAGE });
         return;
       }
       if (Date.now() - startedAt > POLL_GIVE_UP_MS) {

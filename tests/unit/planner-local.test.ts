@@ -101,6 +101,7 @@ describe("LocalPlanner", () => {
     constraints: planConstraints(TEMPLATE, "Test dress"),
     current: summarizeSpec(validSpec()),
     reference: null,
+    alreadyShown: [],
     seed: "a".repeat(64),
   });
 
@@ -179,7 +180,7 @@ describe("FallbackPlanner", () => {
     };
     return { name: "hosted", detectBrandLogos: fail, planDesign: fail, matchDress: fail, readGarment: fail };
   };
-  const plan = async (): Promise<PlanRequest> => ({ instruction: "x", images: [], constraints: planConstraints(TEMPLATE, "Test dress"), current: summarizeSpec(validSpec()), reference: null, seed: "a".repeat(64) });
+  const plan = async (): Promise<PlanRequest> => ({ instruction: "x", images: [], constraints: planConstraints(TEMPLATE, "Test dress"), current: summarizeSpec(validSpec()), reference: null, alreadyShown: [], seed: "a".repeat(64) });
 
   it("uses the hosted planner while it answers", async () => {
     const hosted = answering("hosted", { from: "hosted" });
@@ -258,6 +259,14 @@ describe("LlamaServerProcess", () => {
     for (const flag of ["--offline", "--reasoning-budget 0", "--log-disable", "--no-webui"]) expect(args).toContain(flag);
     server.close();
     expect(spawned[0]?.child.killed).toBe("SIGKILL");
+  });
+
+  it("starts one server for requests that arrive together", async () => {
+    const { spawned, spawn } = fakeSpawner();
+    const server = new LlamaServerProcess({ ...serverOptions, spawn, fetch: health(2) });
+    expect(await Promise.all([server.baseUrl(signal), server.baseUrl(signal)])).toEqual(["http://127.0.0.1:4321", "http://127.0.0.1:4321"]);
+    expect(spawned).toHaveLength(1);
+    server.close();
   });
 
   it("never hands the worker's keys to the model server", async () => {
@@ -349,6 +358,8 @@ describe("local planner setup", () => {
       SKETCH_PROVIDER: "fake" as const,
       CLOUDFLARE_SKETCH_MODEL: "@cf/black-forest-labs/flux-2-klein-4b",
       MODEL3D_PROVIDER: "fake" as const,
+      GARMENT_CUTOUT_PROVIDER: "colour" as const,
+      GARMENT_BACK_PROVIDER: "mirror" as const,
     };
     expect(() => getAiProviders(env)).toThrow(/pnpm llm:setup/);
   });

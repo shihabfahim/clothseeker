@@ -1,6 +1,6 @@
 # Virtual try-on
 
-Customers can see a dress on a photo of themselves. It's available on the design screen as the **Try on** button in the bar pinned to the bottom (always in view, beside Save; also the shirt icon beside the preview), which opens "See it on me" under the picture and uses the design as currently edited, and as "Try on" on product pages (it uses the ready-made dress). It is **optional** and **labelled as a rough AI preview**. The live mirror's **Make it real** uses the same flow with a photo of the customer's current pose ([live-try-on.md](live-try-on.md#make-it-real)).
+Customers can see a dress on a photo of themselves. It's available on the design screen as the **Try on** button in the bar pinned to the bottom (always in view, beside Save; also the shirt icon beside the preview), which opens "See it on me" under the picture and uses the design as currently edited, and as "Try on" on product pages (it uses the ready-made dress). It is **optional** and **labelled as a rough AI preview**. A photo taken in the live mirror can be used here too ("Use for the realistic try-on", [live-try-on.md](live-try-on.md#the-live-mirror)).
 
 ```
 browser: consent ✓ → upload photo ──▶ uploadTryOnPhoto (lib/tryon/service.ts)
@@ -146,7 +146,7 @@ Decided 2026-11-02: customers type **only their height**, choose the size to try
 
 | Settings | Passes | Time per try-on | Result |
 |---|---|---|---|
-| `LOCAL_TRYON_SAMPLER=lcm`, `LOCAL_TRYON_STEPS=8`, `LOCAL_TRYON_GUIDED=1` (**default since 2026-11-14**) | 16 | 35–44 s for the model, about 50 s for the whole try-on | As good as UniPC on all three, and better on two: sleeves and cuffs drawn cleanly, the shirt's blue closer to the garment's |
+| `LOCAL_TRYON_SAMPLER=lcm`, `LOCAL_TRYON_STEPS=8`, `LOCAL_TRYON_GUIDED=1` (**default since 2026-11-14**) | 16 | 35–44 s for the model, about 50 s for the whole try-on (30–38 s since the VAE moved to the GPU, 2026-12-01) | As good as UniPC on all three, and better on two: sleeves and cuffs drawn cleanly, the shirt's blue closer to the garment's |
 | `unipc`, 20 steps, `0.6` (default 2026-11-12 to 13) | 32 | 88–111 s | Good; odd dark patches on the forearms in one |
 | `ddim`, 30 steps, `1` (the first settings) | 60 | 2–2.5 minutes (measured on the Mac mini) | Good |
 
@@ -159,7 +159,9 @@ To fit next to the Supabase stacks (OrbStack keeps 4 GB), the server:
 - caps the GPU's share of memory (`PYTORCH_MPS_HIGH_WATERMARK_RATIO` 0.55);
 - runs attention one head at a time, with float32 scores (half-precision scores overflow and give a black picture);
 - runs the two guidance passes one after the other;
-- runs the image encoder/decoder on the CPU (on the GPU it needs over 1 GB of scratch).
+- runs the image encoder/decoder (VAE) on the GPU in half precision, but only while it works: its copy goes onto the GPU before encoding or decoding and back to the CPU afterwards, and for those few seconds (the UNet idle) the cap is raised to 0.7 (`VAE_MEMORY`), because a whole picture needs about 1.35 GB of scratch. If the GPU still runs out, or half precision overflows, the float32 copy on the CPU does it.
+
+**The VAE on the GPU (2026-12-01).** On the CPU it took about 19 s of every try-on (two encodes, one decode); on the GPU about 4 s. Measured on the 8 GB M1 with the worker's memory settings and the default `lcm`: **30–38 s a try-on instead of about 50 s**, and the picture is the same (PSNR 48.6 dB against the CPU's, 0.3/255 average difference). What didn't work: keeping the VAE on the GPU all the time (the UNet then swapped and ran out of memory); tiles small enough to fit under the cap (tiled encoding broke the garment into a flat colour, tiled decoding was off by about 9/255); and running the two guidance passes as one batch (slower on the M1 and 1 GB more).
 
 Without these it swapped and took over a minute per step.
 

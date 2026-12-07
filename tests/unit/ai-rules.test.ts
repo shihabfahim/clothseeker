@@ -5,7 +5,7 @@ import { findBrandTerm } from "@/lib/ai/brands";
 import { AI_FAILURE_MESSAGES, BRAND_LOGO_MESSAGE, failureMessage } from "@/lib/ai/errors";
 import { FAKE_LOGO_MARKER, FakeImage, FakePlanner } from "@/lib/ai/providers/fake";
 import { aiInputHash, canonicalJson, normalizeInstruction } from "@/lib/ai/hash";
-import { decorationInWords, nearestColor, parsePlan, placementBox, planConstraints, summarizeSpec, variationToSpec, type PlanVariation } from "@/lib/ai/plan";
+import { decorationInWords, nearestColor, OPTIONS_PER_ROUND, parsePlan, placementBox, planConstraints, summarizeSpec, variationToSpec, type PlanVariation } from "@/lib/ai/plan";
 import { startOfDhakaDay } from "@/lib/ai/quota";
 import type { PlanRequest } from "@/lib/ai/types";
 import { knockOutWhite } from "@/lib/ai/worker/design-round";
@@ -16,6 +16,9 @@ import { CONTEXT, CUSTOMER_ID, TEMPLATE, validSpec } from "../fixtures/design";
 
 const MOTIF_KEY = `${CUSTOMER_ID}/ai/12345678-1111-4111-8111-111111111111.webp`;
 const signal = new AbortController().signal;
+
+/** Each variation parsed on its own (a plan keeps only OPTIONS_PER_ROUND of them). */
+const planEach = (variations: unknown[]) => variations.map((v) => parsePlan({ variations: [v] })[0]);
 
 describe("AI request hashing", () => {
   const base = { customerId: "c", spec: validSpec(), instruction: "pastel florals", attachments: ["a"], reference: null, generation: 0 };
@@ -78,9 +81,10 @@ describe("planner output", () => {
     ...overrides,
   });
 
-  it("accepts up to 4 variations and clips long strings", () => {
+  it("keeps two variations and clips long strings", () => {
     const options = parsePlan({ variations: [variation({ title: "x".repeat(100) }), variation(), variation(), variation(), variation()] });
-    expect(options).toHaveLength(4);
+    expect(options).toHaveLength(OPTIONS_PER_ROUND);
+    expect(OPTIONS_PER_ROUND).toBe(2);
     expect(options[0]?.title).toHaveLength(40);
   });
 
@@ -187,13 +191,11 @@ describe("planner output", () => {
   it("uses built-in decorations, also when a drawn motif can't be made, and only allowed ones", () => {
     const ctx = { ...CONTEXT, template: TEMPLATE, motifKey: null };
     const placement = { area: "front-chest", across: "wearer-left", down: "top", size: "small" };
-    const [chosen, named, unknown] = parsePlan({
-      variations: [
-        { title: "Star", summary: "", decoration: { id: "star", color: "#c9a227", placement } },
-        { title: "Drawn", summary: "", motif: { prompt: "a small golden star", color: "#c9a227", placement } },
-        { title: "Unknown", summary: "", decoration: { id: "crest", color: "#c9a227" } },
-      ],
-    });
+    const [chosen, named, unknown] = planEach([
+      { title: "Star", summary: "", decoration: { id: "star", color: "#c9a227", placement } },
+      { title: "Drawn", summary: "", motif: { prompt: "a small golden star", color: "#c9a227", placement } },
+      { title: "Unknown", summary: "", decoration: { id: "crest", color: "#c9a227" } },
+    ]);
     if (!chosen || !named || !unknown) throw new Error("no options");
     for (const option of [chosen, named]) {
       const spec = variationToSpec(validSpec(), option.variation, ctx);
@@ -209,13 +211,11 @@ describe("planner output", () => {
 
   it("keeps earlier AI items when a follow-up doesn't replace them, and removes them only when asked", () => {
     const ctx = { ...CONTEXT, template: TEMPLATE, motifKey: null };
-    const [first, darker, plain] = parsePlan({
-      variations: [
-        { title: "Star", summary: "", decoration: { id: "star", color: "#c9a227" }, text: { content: "Ava", fontId: "lobster", color: "#f5f5f0" } },
-        { title: "Darker", summary: "", parts: [{ regionId: "skirt", color: "#1b1b1b" }] },
-        { title: "Plain", summary: "", remove: ["decoration"] },
-      ],
-    });
+    const [first, darker, plain] = planEach([
+      { title: "Star", summary: "", decoration: { id: "star", color: "#c9a227" }, text: { content: "Ava", fontId: "lobster", color: "#f5f5f0" } },
+      { title: "Darker", summary: "", parts: [{ regionId: "skirt", color: "#1b1b1b" }] },
+      { title: "Plain", summary: "", remove: ["decoration"] },
+    ]);
     if (!first || !darker || !plain) throw new Error("no options");
     const decorated = variationToSpec(validSpec(), first.variation, ctx);
     if (!decorated) throw new Error("no spec");
@@ -236,6 +236,7 @@ describe("fake providers", () => {
     constraints: planConstraints(TEMPLATE, "Test dress"),
     current: summarizeSpec(validSpec()),
     reference: null,
+    alreadyShown: [],
     seed: "a".repeat(64),
     ...overrides,
   });
@@ -247,7 +248,7 @@ describe("fake providers", () => {
     expect(await planner.planDesign(request({ seed: "b".repeat(64) }), signal)).not.toEqual(first);
 
     const options = parsePlan(first);
-    expect(options).toHaveLength(4);
+    expect(options).toHaveLength(OPTIONS_PER_ROUND);
     for (const option of options) {
       expect(variationToSpec(validSpec(), option.variation, { ...CONTEXT, template: TEMPLATE, motifKey: MOTIF_KEY })).not.toBeNull();
     }

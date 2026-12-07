@@ -56,7 +56,7 @@ describe("3D view", () => {
     const { product } = await customizableProduct();
     const { jobId, cached } = await ofProduct(customer, product.id);
     expect(cached).toBe(false);
-    expect(await getGarmentModelStatus(db, storage, customer, jobId)).toEqual({ state: "pending", position: "queued" });
+    expect(await getGarmentModelStatus(db, storage, customer, jobId)).toEqual({ state: "pending", position: "queued", workerOnline: false });
 
     expect(await processNextJob(deps())).toBe(true);
     const job = await db.aIJob.findUniqueOrThrow({ where: { id: jobId } });

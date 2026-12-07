@@ -1,7 +1,8 @@
 import type { PrismaClient } from "@/lib/db/client";
 
-// Each worker poll records that the worker is alive and which providers it runs, so /admin/ai can
-// show "worker last seen 3 s ago · planner gemini". Entries of workers gone for a week are removed.
+// Every HEARTBEAT_EVERY_MS (lib/ai/queue-status.ts) a worker records that it is alive and which providers
+// it runs, so /admin/ai can show "worker last seen 3 s ago · planner gemini" and customers waiting on a
+// queued job are told quickly when no worker is on. Entries of workers gone for a week are removed.
 
 const FORGET_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 

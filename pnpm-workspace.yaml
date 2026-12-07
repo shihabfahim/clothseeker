@@ -2,6 +2,7 @@ allowBuilds:
   "@prisma/engines": true
   canvas: false
   esbuild: true
+  onnxruntime-node: false
   prisma: true
   protobufjs: false
   sharp: false

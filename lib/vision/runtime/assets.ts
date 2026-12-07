@@ -10,18 +10,28 @@ export const ORT_VERSION = "1.30.0";
 export const VISION_BASE = "/vision";
 export const ORT_PATH = `${VISION_BASE}/ort/${ORT_VERSION}/`;
 
-/** The runtime files served from ORT_PATH: the WebGPU build and the plain WebAssembly build. */
-export const ORT_FILES = ["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"] as const;
+/**
+ * The runtime files served from ORT_PATH: the WebGPU build and the plain WebAssembly build. Since 1.30
+ * the WebGPU build loads the "asyncify" files (it used to be "jsep"): with the wrong pair WebGPU fails to
+ * start and every model quietly runs on WebAssembly (fixed 2026-11-29; the fetch script checks the
+ * bundle names them).
+ */
+export const ORT_FILES = ["ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"] as const;
 
 export type VisionModelId = "pose" | "body" | "face" | "mask" | "matte" | "parts";
 
+/** The models the engine can load: the downloaded ones, and our own LiveRender (when there is one). */
+export type EngineModelId = VisionModelId | "render";
+
 export type VisionModel = {
-  id: VisionModelId;
+  id: EngineModelId;
   /** Hugging Face repository and file the model comes from (or, with `archive`, the publisher and the file in it). */
   repo: string;
   file: string;
   /** A model published only inside a zip on its maker's own site: the zip's URL; `file` is its path in the zip. */
   archive?: string;
+  /** Our own model, trained here: `file` is its path in this repo (copied, not downloaded). */
+  local?: true;
   sha256: string;
   bytes: number;
   licence: string;
@@ -84,6 +94,16 @@ export const VISION_MODELS: Record<VisionModelId, VisionModel> = {
     licence: "Apache-2.0",
   },
 };
+
+/**
+ * LiveRender (ml/live-render): our own small network that repaints the live mirror's garment so it looks
+ * worn, trained by distillation from the local try-on model. Null until a trained model is good enough
+ * to ship; while it's null the live mirror has no "Realistic" mode. WebGPU only.
+ */
+export const LIVE_RENDER_MODEL: VisionModel | null = null;
+
+/** Every model file `pnpm vision:fetch` puts in public/vision/models. */
+export const ALL_VISION_MODELS: readonly VisionModel[] = [...Object.values(VISION_MODELS), ...(LIVE_RENDER_MODEL ? [LIVE_RENDER_MODEL] : [])];
 
 /** Where the browser loads a model from (the hash in the name makes it safe to cache forever). */
 export function modelPath(model: VisionModel): string {

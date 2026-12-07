@@ -4,6 +4,7 @@ import { z } from "zod";
 import { aiInputHash } from "@/lib/ai/hash";
 import { failureMessage } from "@/lib/ai/errors";
 import { recordLimitHit } from "@/lib/ai/limit-hits";
+import { pendingJob, type PendingJob } from "@/lib/ai/queue-status";
 import { startOfDhakaDay, DAILY_SUBMISSION_LIMIT, SUBMISSION_LIMIT_MESSAGE } from "@/lib/ai/quota";
 import { assertCustomer, type Actor } from "@/lib/auth/policy";
 import { tryOnFitSchema, type TryOnFit } from "@/lib/fit/fit";
@@ -274,7 +275,7 @@ export type TryOnResultView = {
 };
 
 export type TryOnStatus =
-  | { state: "pending"; position: "queued" | "running" }
+  | PendingJob
   | { state: "done"; result: TryOnResultView }
   | { state: "failed"; message: string; code: string | null };
 
@@ -287,7 +288,7 @@ export async function getTryOnStatus(db: PrismaClient, storage: StorageAdapter, 
     throw new TryOnError("NOT_FOUND", "That try-on doesn't exist.");
   }
   if (job.status === "QUEUED" || job.status === "RUNNING") {
-    return { state: "pending", position: job.status === "QUEUED" ? "queued" : "running" };
+    return pendingJob(db, job.status);
   }
   if (job.status === "FAILED") {
     return { state: "failed", message: failureMessage(job.errorCode), code: job.errorCode };

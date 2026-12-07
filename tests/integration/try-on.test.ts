@@ -121,7 +121,7 @@ describe("try-on jobs", () => {
     const pic = await uploaded(customer);
     const queued = await tryOnDesign(customer, pic.id, spec);
     expect(queued.cached).toBe(false);
-    expect(await getTryOnStatus(db, storage, customer, queued.jobId)).toEqual({ state: "pending", position: "queued" });
+    expect(await getTryOnStatus(db, storage, customer, queued.jobId)).toEqual({ state: "pending", position: "queued", workerOnline: false });
 
     expect(await processNextJob(deps())).toBe(true);
     const status = await getTryOnStatus(db, storage, customer, queued.jobId);

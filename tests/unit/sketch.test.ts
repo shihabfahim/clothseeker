@@ -163,6 +163,8 @@ describe("choosing the sketch renderer", () => {
     SKETCH_PROVIDER: "fake" as const,
     CLOUDFLARE_SKETCH_MODEL: "@cf/black-forest-labs/flux-2-klein-4b",
     MODEL3D_PROVIDER: "fake" as const,
+    GARMENT_CUTOUT_PROVIDER: "colour" as const,
+    GARMENT_BACK_PROVIDER: "mirror" as const,
   };
 
   it("uses the fake by default, and the real renderers only with their keys", () => {

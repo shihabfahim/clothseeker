@@ -7,6 +7,7 @@ import { writeGlb } from "@/lib/model3d/glb";
 import { GARMENT_TYPES, styleGroupsOf } from "@/lib/catalog/garment-types";
 
 import { knockOutWhite } from "../image-utils";
+import { OPTIONS_PER_ROUND } from "../plan";
 import { cleanSketchNote } from "../sketch";
 import type {
   BrandLogoCheck,
@@ -199,7 +200,7 @@ export class FakePlanner implements PlannerProvider {
     const word = motifWord(text, at(0));
     const mainRegion = [...constraints.regions].reverse().find((r) => r.id === "skirt") ?? constraints.regions[0];
 
-    const variations = [0, 1, 2, 3].map((i) => {
+    const variations = Array.from({ length: OPTIONS_PER_ROUND }, (_, i) => {
       const primary = pick(named.length > 0 ? 0 : at(i + 1), named.length > 0 ? 1 : 4);
       const secondary = pick(at(i + 5) + 1, 6);
       const patternId = wantedPattern?.id ?? (i % 2 === 1 ? constraints.patterns[at(i + 9) % Math.max(constraints.patterns.length, 1)] : undefined);

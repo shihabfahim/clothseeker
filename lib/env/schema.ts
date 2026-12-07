@@ -70,6 +70,21 @@ const aiEnvShape = {
    * sends the photo to Cloudflare; "gemini" needs a paid key. A refusal or quota error falls back to the photo.
    */
   GARMENT_SHOT_PROVIDER: z.enum(["none", "gemini", "cloudflare"]).default("none"),
+  /**
+   * How a customer's own garment is cut out of its photo (lib/own-dress). "colour" (default) tells garment
+   * from backdrop by colour, and loses parts close to the backdrop's colour; "local" is a segmentation model
+   * (IS-Net general use) on this machine (run `pnpm cutout:setup` first). The colour rule stays the fallback.
+   */
+  GARMENT_CUTOUT_PROVIDER: z.enum(["colour", "local"]).default("colour"),
+  /**
+   * The back of a customer's own garment (lib/own-dress). "mirror" (default) makes it from the front,
+   * mirrored, front-only details painted over; "cloudflare" has FLUX.2 klein draw the back from the front
+   * picture (within the free daily allowance; the front picture is sent to Cloudflare), used only when it
+   * matches the front, the mirrored back otherwise.
+   */
+  GARMENT_BACK_PROVIDER: z.enum(["mirror", "cloudflare"]).default("mirror"),
+  /** GARMENT_CUTOUT_PROVIDER=local: where `pnpm cutout:setup` put the model (default ~/.cache/clothseeker/garment-cutout). */
+  LOCAL_CUTOUT_DIR: z.string().startsWith("/").max(500).optional(),
   CLOUDFLARE_SHOT_MODEL: z.string().regex(/^@cf\/[a-z0-9./-]{3,100}$/).default("@cf/black-forest-labs/flux-2-klein-4b"),
   GEMINI_IMAGE_MODEL: z.string().regex(/^[a-z0-9.-]{3,60}$/).default("gemini-2.5-flash-image"),
   /**
@@ -158,13 +173,13 @@ export const workerEnvSchema = z.object({
 
 /** Keys the chosen providers need but don't have. */
 export function missingAiKeys(
-  env: { PLANNER_PROVIDER: string; IMAGE_PROVIDER: string; GARMENT_SHOT_PROVIDER?: string; SKETCH_PROVIDER?: string } & Partial<Record<"GEMINI_API_KEY" | "CLOUDFLARE_ACCOUNT_ID" | "CLOUDFLARE_API_TOKEN", string>>,
+  env: { PLANNER_PROVIDER: string; IMAGE_PROVIDER: string; GARMENT_SHOT_PROVIDER?: string; SKETCH_PROVIDER?: string; GARMENT_BACK_PROVIDER?: string } & Partial<Record<"GEMINI_API_KEY" | "CLOUDFLARE_ACCOUNT_ID" | "CLOUDFLARE_API_TOKEN", string>>,
 ): string[] {
   const missing: string[] = [];
   if ((env.PLANNER_PROVIDER === "gemini" || env.GARMENT_SHOT_PROVIDER === "gemini" || env.SKETCH_PROVIDER === "gemini") && !env.GEMINI_API_KEY) {
     missing.push("GEMINI_API_KEY");
   }
-  if (env.IMAGE_PROVIDER === "cloudflare" || env.GARMENT_SHOT_PROVIDER === "cloudflare" || env.SKETCH_PROVIDER === "cloudflare") {
+  if (env.IMAGE_PROVIDER === "cloudflare" || env.GARMENT_SHOT_PROVIDER === "cloudflare" || env.SKETCH_PROVIDER === "cloudflare" || env.GARMENT_BACK_PROVIDER === "cloudflare") {
     if (!env.CLOUDFLARE_ACCOUNT_ID) {
       missing.push("CLOUDFLARE_ACCOUNT_ID");
     }

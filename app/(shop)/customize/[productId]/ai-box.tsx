@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { RoundView } from "@/lib/ai/jobs";
+import { OFFLINE_MESSAGE, OfflineWatch } from "@/lib/ai/offline";
 import type { AiQuota } from "@/lib/ai/quota";
 import { downscalePhoto } from "@/lib/media/client-resize";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,7 @@ import type { DesignSpec } from "@/types/design-spec";
 import { getAiOverviewAction, getJobStatusAction, pickOptionAction, requestDesignRoundAction, uploadAiAttachmentAction } from "./ai-actions";
 import { textareaClass } from "@/components/ui/textarea";
 
-// The AI design box: describe a change (optionally with photos), get four options, pick one or
+// The AI design box: describe a change (optionally with photos), get two options, pick one or
 // refine it. Work is queued for the worker; this component only polls for the outcome.
 
 const EXAMPLES = ["Pastel florals on the skirt", "Make it evening-ready in emerald", "Like option 2 but darker"];
@@ -79,6 +80,7 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
+    const offline = new OfflineWatch();
     const tick = async () => {
       if (cancelled) return;
       const result = await getJobStatusAction(waitingJob).catch(() => null);
@@ -96,6 +98,10 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
       }
       if (job.state === "failed") {
         setPhase({ kind: "error", message: job.message });
+        return;
+      }
+      if (offline.update(job)) {
+        setPhase({ kind: "error", message: OFFLINE_MESSAGE });
         return;
       }
       if (Date.now() - startedAt > POLL_GIVE_UP_MS) {
@@ -213,7 +219,7 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
           </span>
         )}
       </div>
-      <p className="text-sm text-muted-foreground">Describe what you&apos;d like and get four ideas you can pick from and keep editing.</p>
+      <p className="text-sm text-muted-foreground">Describe what you&apos;d like and get two ideas you can pick from and keep editing.</p>
 
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="sr-only">Describe your idea</span>
@@ -281,7 +287,7 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
 
       <div className="flex flex-wrap gap-2">
         <Button onClick={generate} disabled={!canGenerate}>
-          {phase.kind === "waiting" ? "Designing…" : "Generate 4 ideas"}
+          {phase.kind === "waiting" ? "Designing…" : "Generate 2 ideas"}
         </Button>
         {lastRequest && round && (
           <Button variant="outline" onClick={() => submit(lastRequest, true)} disabled={busy || quota?.remaining === 0}>
@@ -304,10 +310,10 @@ export function AiBox({ initialJobId = null, designId, spec, signedIn, onDesignI
       {phase.kind === "waiting" && (
         <div className="flex flex-col gap-2" data-testid="ai-loading" aria-live="polite">
           <p className="text-sm text-muted-foreground">
-            {phase.running ? "Designing your four ideas…" : "Waiting for the design helper…"}
+            {phase.running ? "Designing your two ideas…" : "Waiting for the design helper…"}
           </p>
           <div className="grid grid-cols-2 gap-3">
-            {[1, 2, 3, 4].map((n) => (
+            {[1, 2].map((n) => (
               <div key={n} className="flex aspect-[600/780] animate-pulse items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground" data-testid="ai-loading-card">
                 Option {n}
               </div>

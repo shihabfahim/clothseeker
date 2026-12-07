@@ -13,6 +13,7 @@ import { findBrandTerm } from "./brands";
 import { AiError, BRAND_LOGO_MESSAGE, failureMessage } from "./errors";
 import { aiInputHash, normalizeInstruction } from "./hash";
 import { recordLimitHit } from "./limit-hits";
+import { pendingJob, type PendingJob } from "./queue-status";
 import { cleanSketchNote, SKETCH_NOTE_MAX } from "./sketch";
 import { DAILY_ROUND_LIMIT, DAILY_SUBMISSION_LIMIT, QUOTA_MESSAGE, startOfDhakaDay, SUBMISSION_LIMIT_MESSAGE } from "./quota";
 
@@ -54,7 +55,7 @@ export const dressMatchPayloadSchema = z.object({
 export type DressMatchPayload = z.infer<typeof dressMatchPayloadSchema>;
 
 /** How many renderings of a drawing are made at a time, to pick the closest from. */
-export const SKETCH_RENDERS = 3;
+export const SKETCH_RENDERS = 2; // two to pick from (2026-12-01): each one is a full picture from the renderer
 
 /** What a "sketch" job made: the renderings' storage keys (the customer's own sketch-renders/). */
 export const sketchRendersResultSchema = z.object({ renders: z.array(key).min(1).max(SKETCH_RENDERS) });
@@ -222,7 +223,7 @@ export async function startDesignFrom(
 }
 
 export type StartStatus =
-  | { state: "pending"; position: "queued" | "running" }
+  | PendingJob
   | { state: "done"; result: DressMatchResult }
   /** A drawing's renderings, to pick the closest from (signed for this customer). */
   | { state: "rendered"; renders: { key: string; url: string }[] }
@@ -237,7 +238,7 @@ export async function getStartStatus(db: PrismaClient, storage: StorageAdapter, 
     throw new AiError("NOT_FOUND", "That request doesn't exist.");
   }
   if (job.status === "QUEUED" || job.status === "RUNNING") {
-    return { state: "pending", position: job.status === "QUEUED" ? "queued" : "running" };
+    return pendingJob(db, job.status);
   }
   if (job.status === "FAILED") {
     return { state: "failed", message: failureMessage(job.errorCode), code: job.errorCode };
