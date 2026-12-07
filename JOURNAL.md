@@ -20,7 +20,7 @@ The major updates to the project: what changed, when, and who did it.
 
 ## Updates
 
-### AI-drawn back for uploaded garments — 2026-12-07 — <name>
+### AI-drawn back for uploaded garments — 2026-12-07 — <Md Shihab Uddin>
 
 - The back of an uploaded garment is drawn by AI (FLUX.2 klein on Cloudflare) instead of being the front mirrored: the hood seen from behind, no pocket or drawstrings, the same colour bands.
 - Each drawing is checked against the front (outline, shape, colours) and used only when it matches; otherwise the mirrored back is kept. Off by default (`GARMENT_BACK_PROVIDER=cloudflare` turns it on).
@@ -40,7 +40,7 @@ The major updates to the project: what changed, when, and who did it.
 - The latest model is more accurate than the plain mirror but still blurry, so "Realistic" mode stays off.
 - Commits / PR: `f1d5a64`, `c92c676`, `b6a5e34`, `fd5b2a0`, `678199e`
 
-### Live site — 2026-11-27 — <name>
+### Live site — 2026-11-27 — <Md Shihab Uddin>
 
 - The store went live at https://clothseeker.vercel.app (Vercel + Supabase, Mumbai).
 - Commits / PR: `1790d86`
@@ -53,7 +53,7 @@ The major updates to the project: what changed, when, and who did it.
 - New look finished; uploaded garments get a back view.
 - Commits / PR: PR #1, PR #2
 
-### Upload your own dress — 2026-11-02 to 2026-11-08 — <name>
+### Upload your own dress — 2026-11-02 to 2026-11-08 — <Md Shihab Uddin>
 
 - Customers upload a photo of a garment and have it made exactly, or customise it; priced by the team through a quote.
 - The AI reads the photo (type, parts, colours, style) and the garment is shown on a studio backdrop.
@@ -69,7 +69,7 @@ The major updates to the project: what changed, when, and who did it.
 - Design on the real garment photo, with AI style pictures; prints follow folds and shading.
 - Garment types (dresses, shirts, panjabis) and Women's/Men's sections.
 
-### Team tools, AI design, try-on and quotes (phases 5–8) — 2026-10-09 to 2026-10-11 — <name>
+### Team tools, AI design, try-on and quotes (phases 5–8) — 2026-10-09 to 2026-10-11 — <Md Shihab Uddin>
 
 - Production flow for the team: acceptance, refunds, QC, shipping.
 - AI design box, virtual try-on, starting a design from a photo or description, tailoring quotes.
