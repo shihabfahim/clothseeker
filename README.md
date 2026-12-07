@@ -90,6 +90,7 @@ Local Supabase uses ports **55420–55429** (API 55421, Postgres 55422, Studio h
 
 ## Documentation
 
+- [JOURNAL.md](JOURNAL.md): the team journal, the major updates and who made them
 - [docs/developers/local-setup.md](docs/developers/local-setup.md): setup in detail, environment variables, troubleshooting
 - [docs/developers/architecture.md](docs/developers/architecture.md): how the pieces fit together
 - [docs/developers/data-model.md](docs/developers/data-model.md): tables, lifecycle, row level security
