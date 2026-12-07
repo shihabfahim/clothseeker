@@ -14,6 +14,10 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           include: ["tests/unit/**/*.test.ts"],
+          // The garment-picture tests build whole pictures with sharp (front, parts, back): 1–2 s here,
+          // and GitHub's CI machines are 2–3× slower, which passed the 5 s default (CI failed from
+          // 2026-11-27 on one of them). Still short enough that a hung test fails.
+          testTimeout: 15_000,
         },
       },
       {
