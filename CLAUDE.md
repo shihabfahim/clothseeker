@@ -308,6 +308,7 @@ Before changing code:
 8. Preserve backward compatibility with completed phases.
 9. Update docs whenever behavior, setup, data models, permissions or user workflows change.
 10. Finish with a report: changed files, migrations, environment variables, tests run, known limitations, and the commit message.
+11. Add a dated line to `JOURNAL.md` for the work: in the log of the update it belongs to, or as a new update at the top (title, dates, the name of whoever did it: Tonmoy Biswas or Md Shihab Uddin, a short summary). Commit it with the work.
 
 Scope rules:
 - Always ask before starting a new phase. Implement only the phase requested.
