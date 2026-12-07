@@ -1,5 +1,6 @@
 import { DECORATION_IDS } from "@/lib/catalog/decorations";
 import { DEFAULT_FINISH_PRICES } from "@/lib/catalog/finishes";
+import { defaultMaterials } from "@/lib/catalog/materials";
 import type { GarmentType } from "@/lib/catalog/garment-types";
 import { DEFAULT_ADD_ONS, TEMPLATE_CONFIG_VERSION, type TemplateConfig } from "@/types/template";
 
@@ -78,6 +79,7 @@ export const DEFAULT_TEMPLATE_CONFIG: TemplateConfig = {
   allowedDecorations: [...DECORATION_IDS],
   addOns: DEFAULT_ADD_ONS,
   finishes: { ...DEFAULT_FINISH_PRICES },
+  materials: defaultMaterials("dress"),
   styleVariants: [],
   recolor: "multiply",
 };
@@ -88,6 +90,7 @@ const option = (id: string, label: string, addOnPriceMinor = 0) => ({ id, label,
 export const DEFAULT_SHIRT_TEMPLATE_CONFIG: TemplateConfig = {
   ...DEFAULT_TEMPLATE_CONFIG,
   garmentType: "shirt",
+  materials: defaultMaterials("shirt"),
   regions: [
     { id: "body", label: "Body", recolorable: true, masks: {} },
     { id: "sleeves", label: "Sleeves", recolorable: true, masks: {} },
@@ -124,6 +127,7 @@ export const DEFAULT_SHIRT_TEMPLATE_CONFIG: TemplateConfig = {
 export const DEFAULT_PANJABI_TEMPLATE_CONFIG: TemplateConfig = {
   ...DEFAULT_SHIRT_TEMPLATE_CONFIG,
   garmentType: "panjabi",
+  materials: defaultMaterials("panjabi"),
   placementAreas: [
     { id: "placket", label: "Front placket", side: "front", rect: { x: 0.42, y: 0.12, w: 0.16, h: 0.2 }, widthCm: 12, heightCm: 18 },
     { id: "back-upper", label: "Upper back", side: "back", rect: { x: 0.36, y: 0.14, w: 0.28, h: 0.16 }, widthCm: 28, heightCm: 18 },

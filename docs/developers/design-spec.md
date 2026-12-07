@@ -11,6 +11,7 @@ Schema: [`types/design-spec.ts`](../../types/design-spec.ts) (Zod; TypeScript ty
 | `productId`, `templateId`, `templateVersion` | The dress and the template version the design was made with |
 | `size` | One of the sizes the dress is sold in |
 | `styleOptions` | The chosen option id for each style group of the template's garment type (e.g. `{ neckline, sleeveLength, dressLength }` for a dress, `{ collar, sleeveLength, fit }` for a shirt). Validated against the live template: every group present, no others |
+| `material` | Optional: the fabric the whole garment is made in (`lib/catalog/materials.ts`). Absent means the template's own fabric (`materials.default`), so older designs read unchanged (no version bump); the design screen stores the own fabric as absent too. Must be one of the template's `materials.options` |
 | `parts` | `{ [regionId]: { color, pattern?: { id, color }, print?: … } }`: per recolorable region, a colour with either a pattern or an **all-over print** (`{ kind: "decoration", id, color, tileCm }` or `{ kind: "image", assetKey, tileCm }`, the motif repeating every `tileCm`, 3–40 cm; never both). Regions not listed keep the garment's own look. An image print must be the customer's own upload; a print is priced like a pattern |
 | `layers` | Ordered bottom-to-top; each sits inside one placement area (see below) |
 | `startedFrom` | `shop`, `photo` or `description` (photo/description starts arrive in Phase 7) |
@@ -44,6 +45,7 @@ The browser builds a spec, but the server **always**:
 | Same product and template | "This design belongs to a different dress." |
 | Size is sold for this dress | "Size XXL isn't available for this dress." |
 | Style options exist | "That style option is no longer available." |
+| The fabric is offered | "That fabric isn't available for this dress." |
 | Parts are recolorable regions; colors and pattern colors are in `allowedColors`; patterns in `allowedPatterns` | "That color isn't available for this dress." |
 | Layer areas exist; fonts and decorations are allowed | "That font isn't available for this dress." |
 | **Layers stay inside their area, including after rotation** (checked in centimetres, ±0.05 cm) | "An item sticks out of “Front chest”…" |
@@ -57,6 +59,7 @@ The browser builds a spec, but the server **always**:
 
 - **Base:** the cheapest active ready-made variant of the dress in the chosen size (`basePriceForSize`).
 - **Style options:** each chosen option's add-on, if any.
+- **Fabric:** a fabric other than the garment's own costs its `addOnPriceMinor` ("Fabric: Silk").
 - **Pattern:** `addOns.patternMinor` × the number of patterned parts.
 - **Finishes:** an embroidered or sequinned item costs `finishes.embroidery` / `finishes.sequins` per item (per motif in a border: "Embroidery × 5") **instead of** its print price.
 - **Layers (printed):** `textMinor` per text; `imageMinor` per image motif; `decorationMinor` per decoration motif. A border counts each repeat ("Decoration × 8"; decided 2026-10-30). A cut-out (`cutouts/` key, `isCutoutKey`) is made like a decoration, so it's priced as one.

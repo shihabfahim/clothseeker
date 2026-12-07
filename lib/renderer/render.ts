@@ -5,6 +5,7 @@ import { FINISH_LABEL, finishTextureSvg, type Finish, type FinishId } from "@/li
 import { patternSvg } from "@/lib/catalog/patterns";
 import type { AreaPlan, LayerOp, RenderPlan, Side, SidePlan } from "@/lib/design/normalize";
 import { applyFabricField, fabricField } from "@/lib/design/fabric-warp";
+import { applyMaterialLook } from "@/lib/design/material-look";
 import { luminance, shadeChannel, shadeFactor, shadeRange } from "@/lib/design/shade";
 import type { StorageAdapter } from "@/lib/storage/adapter";
 import { BUCKETS } from "@/lib/storage/buckets";
@@ -322,10 +323,18 @@ async function flatLayers(overlays: OverlayOptions[], width: number, height: num
 }
 
 /** Garment with region colors/patterns and the layers of every area on that side. */
-async function composeSide(plan: SidePlan, assets: Assets, width: number, recolor: RenderPlan["recolor"]): Promise<Garment> {
-  const garment = await loadGarment(plan, assets, width);
-  const overlays = await regionOverlays(plan, garment, assets, recolor);
+async function composeSide(plan: SidePlan, assets: Assets, width: number, recolor: RenderPlan["recolor"], material?: RenderPlan["material"]): Promise<Garment> {
+  let garment = await loadGarment(plan, assets, width);
+  let overlays = await regionOverlays(plan, garment, assets, recolor);
   const { width: w, height: h } = garment;
+  if (material && plan.outlineMaskKeys.length > 0) {
+    // The fabric's look goes over the recoloured garment, under printed items.
+    const coloured = overlays.length > 0 ? await png(sharp(garment.data).composite(overlays)) : garment.data;
+    const rgb = await rawRgb(sharp(coloured));
+    applyMaterialLook(rgb, 3, await unionMask(plan.outlineMaskKeys, w, h, assets), 1, w, h, material.id, w / material.pictureWidthCm);
+    garment = { data: await png(sharp(rgb, { raw: { width: w, height: h, channels: 3 } })), width: w, height: h };
+    overlays = [];
+  }
   const free: OverlayOptions[] = [];
   const trimmedLayers: OverlayOptions[] = [];
   let trimKeys: string[] = [];
@@ -364,7 +373,7 @@ async function composeSide(plan: SidePlan, assets: Assets, width: number, recolo
 
 /** 1. Preview PNG of one side, PREVIEW_WIDTH px wide. */
 export async function renderPreview(plan: RenderPlan, side: Side, assets: Assets, width = PREVIEW_WIDTH): Promise<Buffer> {
-  return (await composeSide(plan[side], assets, width, plan.recolor)).data;
+  return (await composeSide(plan[side], assets, width, plan.recolor, plan.material)).data;
 }
 
 /** 2. Flat front garment on a transparent background (for virtual try-on). Cut out by the union of region masks. */
@@ -372,7 +381,7 @@ export async function renderFlatGarment(plan: RenderPlan, assets: Assets, maskKe
   if (maskKeys.length === 0) {
     throw new RenderError("The template has no region masks to cut the garment out with");
   }
-  const composed = await composeSide(plan.front, assets, width, plan.recolor);
+  const composed = await composeSide(plan.front, assets, width, plan.recolor, plan.material);
   const { width: w, height: h } = composed;
   return rgbaFrom(await rawRgb(sharp(composed.data)), await unionMask(maskKeys, w, h, assets), w, h);
 }

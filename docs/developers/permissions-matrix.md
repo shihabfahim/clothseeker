@@ -6,6 +6,8 @@ Authorization always happens on the server:
 - [`lib/auth/guards.ts`](../../lib/auth/guards.ts): `requireUser`, `requireAdmin` for pages and actions.
 - [`lib/auth/policy.ts`](../../lib/auth/policy.ts): pure rules (`assertCustomer`, `assertOwns`, `assertAdmin`) used by domain services.
 
+**Signed-out visitors can only browse products** (home, listings, product pages). Every page for designing (`/customize/*`, `/design/start`, `/design/upload`) calls `requireUser`, and product pages show a "Sign in to customize or try it on" link instead of the design, try-on, live mirror and 3D buttons. `/mirror/check` (an unlinked check of the on-device models that uploads nothing) stays open so CI can test it.
+
 Hiding a button in the UI is never the access control. The role is read from the `users` table on every request, never from the JWT or the client.
 
 ## Implemented (Phase 1)
@@ -15,6 +17,8 @@ Hiding a button in the UI is never the access control. The role is read from the
 | Browse home, listing, product pages (active products only) | ✅ | ✅ | ✅ | `lib/shop/catalog.ts` (filters `status = ACTIVE`) |
 | See draft or archived products | ❌ | ❌ | ❌ (admin catalog in Phase 2) | `catalog.ts` |
 | Sign up (always creates a customer) | ✅ | n/a | n/a | `app/(shop)/_auth/actions.ts` |
+| Ask for a password-reset email (`/forgot-password`) | ✅ (same reply whether or not the email has an account) | ✅ | ✅ | `requestPasswordReset` |
+| Set a new password (`/reset-password`) | ❌ (needs the session the emailed link creates) | ✅ own account | ✅ own account | `updatePassword` → `getCurrentUser`; link checked in `app/auth/confirm/route.ts` |
 | Buy now / add to cart | ➡️ sign in | ✅ own cart | ❌ "admin accounts can't shop" | `addToCart` → `assertCustomer` |
 | View, update or remove cart lines | ➡️ sign in | ✅ **own lines only** | ❌ | `findOwnedItem` (scoped by `cart.customerId`) |
 | Mock pay / create order | ➡️ sign in | ✅ own cart | ❌ | `payWithMock` → `assertCustomer`; key owner check |
@@ -44,8 +48,8 @@ Storage buckets are private with no policies, so the publishable key can't list,
 
 | Action | Anonymous | Customer | Admin | Enforced in |
 |---|---|---|---|---|
-| Open the design screen for a live template | ✅ (can design, not save) | ✅ | ✅ (can't save) | `loadDesignContext` (live product + live template only) |
-| Save a design / add it to the cart | ➡️ sign in (draft kept) | ✅ **own designs only** | ❌ | `saveDesign`, `addDesignToCart` → `assertCustomer`, owner-scoped queries |
+| Open the design screen for a live template | ➡️ sign in | ✅ | ✅ (can't save) | `loadDesignContext` (live product + live template only) |
+| Save a design / add it to the cart | ➡️ sign in | ✅ **own designs only** | ❌ | `saveDesign`, `addDesignToCart` → `assertCustomer`, owner-scoped queries |
 | Delete a saved design (and its cart line and preview) | ❌ | ✅ own, not once ordered | ❌ | `deleteDesign` |
 | Load a saved design in the editor | ❌ | ✅ own only (`?design=` of anyone else is ignored) | ❌ | `getDesignForEdit` (owner + product scoped) |
 | Upload an image for a design | ➡️ sign in | ✅ stored under `{customerId}/uploads/` | ❌ | `uploadDesignImage` |
@@ -86,7 +90,7 @@ Storage buckets are private with no policies, so the publishable key can't list,
 
 | Action | Anonymous | Customer | Admin | Enforced in |
 |---|---|---|---|---|
-| Open `/design/start` | ✅ (sign-in asked on submit) | ✅ | ✅ (can't submit) | page |
+| Open `/design/start` or `/design/upload` | ➡️ sign in | ✅ | ✅ (can't submit) | page |
 | Upload a dress photo / start a match | ➡️ sign in | ✅ own `references/` photos only; 30 requests/day; a description needs an AI round left | ❌ | `uploadReferencePhoto`, `startDesignFrom` → `assertCustomer` |
 | Poll a start request | ❌ | ✅ own only ("not found" otherwise) | ❌ | `getStartStatus` |
 | Use a reference photo on a design | ❌ | ✅ own key only | ❌ | `validateDesignAgainstTemplate` (`customerReferencePrefix`) |

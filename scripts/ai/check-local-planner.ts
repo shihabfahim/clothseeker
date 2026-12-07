@@ -6,7 +6,8 @@ import { loadEnvConfig } from "@next/env";
 
 import { parsePlan, planConstraints, summarizeSpec } from "@/lib/ai/plan";
 import { LlamaServerProcess } from "@/lib/ai/providers/llama-server";
-import { findLlamaServer, localLlmPaths, localLlmReady } from "@/lib/ai/providers/local-llm-setup";
+import { chooseLocalLlm, findLlamaServer, LOCAL_LLM_MODEL_IDS, localLlmPaths, localLlmReady } from "@/lib/ai/providers/local-llm-setup";
+import { modelMemory } from "@/lib/ai/providers/machine";
 import { LocalPlanner } from "@/lib/ai/providers/planner-local";
 import { parseGarmentReading } from "@/lib/own-dress/read";
 import { TEMPLATE, validSpec } from "@/tests/fixtures/design";
@@ -37,7 +38,9 @@ async function timed<T>(label: string, run: () => Promise<T>, describe: (value: 
 
 async function main() {
   loadEnvConfig(process.cwd());
-  const paths = localLlmPaths(process.env.LOCAL_LLM_DIR || undefined);
+  const setting = LOCAL_LLM_MODEL_IDS.find((id) => id === process.env.LOCAL_LLM_MODEL) ?? "auto";
+  const paths = localLlmPaths(process.env.LOCAL_LLM_DIR || undefined, chooseLocalLlm(setting, modelMemory()));
+  console.log(JSON.stringify({ model: paths.id }));
   const bin = findLlamaServer(process.env.LLAMA_SERVER_BIN || undefined);
   if (!localLlmReady(paths) || !bin) throw new Error("Run `brew install llama.cpp` and `pnpm llm:setup` first");
   const server = new LlamaServerProcess({ bin, model: paths.model, mmproj: paths.mmproj, contextTokens: Number(process.env.LOCAL_LLM_CONTEXT ?? 8192) });

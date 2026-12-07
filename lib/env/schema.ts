@@ -43,6 +43,11 @@ const aiEnvShape = {
   LOCAL_LLM_DIR: z.string().startsWith("/").max(500).optional(),
   /** The local planner: llama.cpp's `llama-server` program (default: the one on PATH). */
   LLAMA_SERVER_BIN: z.string().startsWith("/").max(500).optional(),
+  /**
+   * The local planner's model (lib/ai/providers/local-llm-setup.ts): "auto" (default) picks Gemma 4 12B on a
+   * Mac with 16 GB or more and Qwen3.5-4B on an 8 GB one (see LOCAL_MODEL_MEMORY). `pnpm llm:setup` fetches it.
+   */
+  LOCAL_LLM_MODEL: z.enum(["auto", "qwen3.5-4b", "gemma-4-12b"]).default("auto"),
   /** The local planner: tokens of request and answer the model can hold. More takes more memory. */
   LOCAL_LLM_CONTEXT: z.coerce.number().int().min(4096).max(32_768).default(8192),
   IMAGE_PROVIDER: z.enum(["fake", "cloudflare"]).default("fake"),
@@ -130,6 +135,11 @@ const aiEnvShape = {
   MODEL3D_PROVIDER: z.enum(["fake", "local"]).default("fake"),
   /** MODEL3D_PROVIDER=local: where `pnpm model3d:setup` put the model, its code and its Python (default ~/.cache/clothseeker/local-3d). */
   LOCAL_3D_DIR: z.string().startsWith("/").max(500).optional(),
+  /**
+   * The local try-on and 3D models' room (lib/ai/providers/machine.ts): "auto" (default) picks "roomy"
+   * (faster settings, same pictures) on a Mac with 16 GB or more and "tight" on an 8 GB one.
+   */
+  LOCAL_MODEL_MEMORY: z.enum(["auto", "tight", "roomy"]).default("auto"),
   /** Optional free Hugging Face account token; raises the shared ZeroGPU allowance. */
   HF_TOKEN: z.string().regex(/^hf_[A-Za-z0-9]{20,}$/).optional(),
   /** Comma-separated Spaces tried in order (see lib/ai/providers/tryon-hf.ts). */

@@ -13,6 +13,7 @@ import { MINOR_PER_MAJOR } from "@/lib/money";
 import { uniqueSlug } from "@/lib/text/slug";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FINISH_PRICES, FINISH_IDS, FINISH_LABEL } from "@/lib/catalog/finishes";
+import { DEFAULT_MATERIAL_PRICES, MATERIAL_IDS, MATERIALS } from "@/lib/catalog/materials";
 import { GARMENT_TYPES, STYLE_GROUP_IDS, STYLE_GROUP_LABEL, type StyleGroup } from "@/lib/catalog/garment-types";
 import { styleOptionsFor, templateStyleGroups, type StyleOption, type TemplateConfig } from "@/types/template";
 
@@ -476,6 +477,69 @@ export function TemplateEditor(props: TemplateEditorProps) {
           {(Object.keys(ADD_ON_LABEL) as (keyof TemplateConfig["addOns"])[]).map((key) => (
             <LabeledNumber key={key} label={`${ADD_ON_LABEL[key]} (৳)`} value={toTaka(config.addOns[key])} step={50} onChange={(v) => update((c) => ({ ...c, addOns: { ...c.addOns, [key]: toMinor(String(v)) } }))} />
           ))}
+        </div>
+      </Section>
+
+      <Section
+        title="Fabrics"
+        description="Fabrics customers can have this garment made in. Its own fabric (the one its photo and price show) is included; each other fabric adds its price."
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {MATERIAL_IDS.map((id) => {
+            const option = config.materials.options.find((o) => o.id === id);
+            const own = config.materials.default === id;
+            return (
+              <div key={id} className="flex flex-wrap items-end gap-3">
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={option !== undefined}
+                    disabled={own}
+                    onChange={(e) =>
+                      update((c) => ({
+                        ...c,
+                        materials: {
+                          ...c.materials,
+                          options: e.target.checked
+                            ? MATERIAL_IDS.flatMap((m) => (m === id ? [{ id, addOnPriceMinor: DEFAULT_MATERIAL_PRICES[id] }] : c.materials.options.filter((o) => o.id === m)))
+                            : c.materials.options.filter((o) => o.id !== id),
+                        },
+                      }))
+                    }
+                  />
+                  {MATERIALS[id].label}
+                </label>
+                {option && (
+                  <label className="flex items-center gap-1.5 pb-2 text-xs text-muted-foreground">
+                    <input
+                      type="radio"
+                      name="own-fabric"
+                      checked={own}
+                      onChange={() =>
+                        update((c) => ({
+                          ...c,
+                          materials: { default: id, options: c.materials.options.map((o) => (o.id === id ? { ...o, addOnPriceMinor: 0 } : o)) },
+                        }))
+                      }
+                    />
+                    Its own fabric
+                  </label>
+                )}
+                {option && !own && (
+                  <LabeledNumber
+                    label={`${MATERIALS[id].label} extra (৳)`}
+                    value={toTaka(option.addOnPriceMinor)}
+                    step={50}
+                    className="w-40"
+                    onChange={(v) =>
+                      update((c) => ({ ...c, materials: { ...c.materials, options: c.materials.options.map((o) => (o.id === id ? { ...o, addOnPriceMinor: toMinor(String(v)) } : o)) } }))
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       </Section>
 

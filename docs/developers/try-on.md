@@ -165,6 +165,15 @@ To fit next to the Supabase stacks (OrbStack keeps 4 GB), the server:
 
 Without these it swapped and took over a minute per step.
 
+**On a Mac with 16 GB or more** (`LOCAL_MODEL_MEMORY`, `auto` by default, `lib/ai/providers/machine.ts`) the server gets more room: attention runs over all 8 heads at once (still with float32 scores), the GPU's cache isn't emptied between steps (only after each try-on), and the cap is 0.8. The image encoder/decoder works as on 8 GB (above). The times below were measured with it kept whole on the GPU in float32, before that was merged with the half-precision `Pictures` path. The arithmetic is the same: on the 16 GB M4 Mac mini (2026-12-07, test woman in the linen wrap dress) the picture differed from the 8 GB settings' by 0.01 on a 0–255 scale on average. Time per try-on there:
+
+| Settings | Model already loaded | First try-on (with loading) | In the browser, click to picture |
+|---|---|---|---|
+| 8 GB settings (`LOCAL_MODEL_MEMORY=tight`) | 21 s | 38 s | — |
+| 16 GB settings (`roomy`, the default on that Mac) | 17 s | 22–24 s | 26 s, first one |
+
+Only one big model is loaded at a time on any Mac (`ModelSlot`): at its peak the try-on process takes about 8 GB and the 3D one about 6 GB (GPU memory included), so two would swap even with 16 GB, while loading one takes only about 5 s on the M4.
+
 **Quality (tested on the AI-generated test woman in a T-shirt and leggings):** the smocked dress (square neckline, smocked bodice, puff sleeves, maxi length, mint) and the strapless floral maxi came out as a photo of her wearing them, with bare arms where the garment has none. CatVTON's "mix" weights (trained at 1024 px) drew garbage on the forearms at this size; the DressCode weights, trained at 512×384, don't. Limits: the garment is re-drawn at 384×512 and scaled up, so fine prints and smocking are softer than the face around them; notches in a catalogue cut-out show at the hem.
 
 **Licence:** CatVTON's weights are **CC BY-NC-SA 4.0, non-commercial**. Fine for this academic project; license or replace them before any commercial launch ([licences.md](licences.md)).

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { z } from "zod";
 
 import { buttonVariants } from "@/components/ui/button";
-import { getCurrentUser } from "@/lib/auth/session";
+import { requireUser } from "@/lib/auth/guards";
 import { getPrisma } from "@/lib/db";
 import { getDesignForEdit, loadDesignContext } from "@/lib/design/service";
 import { getStorage } from "@/lib/storage/supabase";
@@ -17,8 +17,9 @@ export default async function CustomizePage({ params, searchParams }: PageProps<
   const { design, job, alts } = await searchParams;
   const db = getPrisma();
   const storage = getStorage();
-  const user = await getCurrentUser();
-  const customer = user?.role === "CUSTOMER" ? user : null;
+  // Signed-out visitors can only browse products; designing needs an account.
+  const user = await requireUser(`/customize/${productId}`);
+  const customer = user.role === "CUSTOMER" ? user : null;
   // A customer's own dress (made from their photo) loads only for them.
   const context = await loadDesignContext(db, storage, productId, { viewerId: customer?.id ?? null });
 

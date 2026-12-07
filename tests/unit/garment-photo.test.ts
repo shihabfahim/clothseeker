@@ -1,8 +1,8 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { alignPhoto, analysePhoto, BACKDROP, cutOutGarment, frameGarmentPhoto, PHOTO_HEIGHT, PHOTO_WIDTH, SHOULDER_Y, SHOULDERS, TORSO } from "@/lib/garment-photo/align";
-import { lengthRatio, maskArea, skirtRatio, sleeveReach, sleeveStyle } from "@/lib/garment-photo/segment";
+import { alignGarmentPhoto, alignPhoto, analysePhoto, BACKDROP, cutOutGarment, frameGarmentPhoto, PHOTO_HEIGHT, PHOTO_WIDTH, SHOULDER_Y, SHOULDERS, TORSO } from "@/lib/garment-photo/align";
+import { findGarment, lengthRatio, maskArea, skirtRatio, sleeveReach, sleeveStyle } from "@/lib/garment-photo/segment";
 import { ownPhotoPicture } from "@/lib/garment-photo/template";
 import { luminance, shadeFactor, shadeRange } from "@/lib/design/shade";
 
@@ -100,6 +100,64 @@ describe("shirts and panjabis", () => {
     const { parts, scale } = await analysePhoto(await alignPhoto(await topPhoto({ hem: 300, sleeveEnd: 200 }), "shoulders"));
     expect(Math.abs((parts.shoulderWidth * scale) / PHOTO_WIDTH - SHOULDERS)).toBeLessThan(0.03);
     expect(Math.abs((parts.shoulderY * scale) / PHOTO_HEIGHT - SHOULDER_Y)).toBeLessThan(0.02);
+  });
+
+  it("takes in the soft rim where the garment meets the backdrop, so no outline keeps the old colour", async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+      <rect width="400" height="400" fill="#e4e4e2"/>
+      <path d="M150 90 L250 90 L262 330 L138 330 Z" fill="#d9a521"/></svg>`;
+    const { data, info } = await sharp(Buffer.from(svg)).blur(2).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const garment = findGarment({ data: new Uint8Array(data), width: info.width, height: info.height });
+    // Along row 200, find where the colour is halfway from backdrop to garment: it is garment.
+    const blue = (x: number) => data[(200 * info.width + x) * 3 + 2] ?? 0;
+    const halfway = Array.from({ length: 60 }, (_, k) => 120 + k).find((x) => blue(x) < (0xe2 + 0x21) / 2) ?? 0;
+    expect(garment.data[200 * info.width + halfway]).toBe(1);
+    expect(garment.data[200 * info.width + halfway - 6]).toBe(0); // the backdrop stays out
+  });
+
+  it("counts a lit shoulder of dark fabric: lighter and bluer, but the same hue", async () => {
+    // A navy shirt whose right shoulder catches the studio light.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+      <rect width="400" height="400" fill="#e4e4e2"/>
+      <path d="M150 90 L250 90 L262 330 L138 330 Z" fill="#1b2030"/>
+      <path d="M215 90 L250 90 L252 125 Z" fill="#7b95c6"/></svg>`;
+    const { data, info } = await sharp(Buffer.from(svg)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const garment = findGarment({ data: new Uint8Array(data), width: info.width, height: info.height });
+    expect(garment.data[98 * info.width + 240]).toBe(1);
+  });
+
+  it("counts a button placket edged with piping as fabric, though it opens onto the neck", async () => {
+    // A panjabi with a placket down the chest: garment-green inside maroon piping, open at the top.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+      <rect width="400" height="400" fill="#e4e4e2"/>
+      <ellipse cx="200" cy="70" rx="18" ry="24" fill="#efe3cc"/>
+      <path d="M150 90 L250 90 L262 330 L138 330 Z" fill="#5f9c4a"/>
+      <rect x="184" y="76" width="32" height="90" fill="#7a1f2b"/>
+      <rect x="190" y="76" width="20" height="84" fill="#5f9c4a"/></svg>`;
+    const { data, info } = await sharp(Buffer.from(svg)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const garment = findGarment({ data: new Uint8Array(data), width: info.width, height: info.height });
+    const on = (x: number, y: number) => garment.data[y * info.width + x];
+    expect(on(200, 130)).toBe(1); // the placket
+    expect(on(186, 130)).toBe(0); // its piping stays as it is
+    expect(on(200, 50)).toBe(0); // the mannequin's neck isn't fabric
+  });
+});
+
+describe("photos that cut the garment off", () => {
+  it("recolours the fabric the picture repeats below a cut-off hem", async () => {
+    // A dress photographed only down to mid-skirt: lining it up repeats the bottom edge downwards.
+    const cut = await sharp(await photo({ colour: "#1f6f50", sleeves: "short", hem: 380 })).extract({ left: 0, top: 0, width: 400, height: 260 }).jpeg().toBuffer();
+    const aligned = await alignGarmentPhoto(cut, "torso");
+    const below = Math.round(PHOTO_HEIGHT * 0.9);
+    const { data: skirt, info } = await sharp(aligned.masks.skirt.png).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
+    const { data: picture } = await sharp(aligned.image).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const centre = Math.round(info.width / 2);
+    // The repeated fabric is green in the picture, and inside the mask.
+    const at = (below * info.width + centre) * 3;
+    expect(picture[at + 1] ?? 0).toBeGreaterThan((picture[at] ?? 0) + 20);
+    expect(skirt[below * info.width + centre]).toBeGreaterThan(200);
+    // The backdrop beside it stays outside.
+    expect(skirt[below * info.width + 20]).toBe(0);
   });
 });
 

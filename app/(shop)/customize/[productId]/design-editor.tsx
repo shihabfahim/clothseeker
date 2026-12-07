@@ -12,6 +12,7 @@ import { GARMENT_TYPES } from "@/lib/catalog/garment-types";
 import { decorationSvg } from "@/lib/catalog/decorations";
 import type { FabricField } from "@/lib/design/fabric-warp";
 import { garmentPicture } from "@/lib/design/garment-variant";
+import { hasMaterialLook } from "@/lib/design/material-look";
 import { pictureWidthCm } from "@/lib/design/normalize";
 import { luminance } from "@/lib/design/shade";
 import { priceDesign, type DesignPrice } from "@/lib/design/pricing";
@@ -33,8 +34,9 @@ import { QuoteRequest } from "./quote-request";
 import { DesignCanvas, type LayerBox } from "./design-canvas";
 import { RailButton, SideThumb } from "./editor-ui";
 import { FabricTab } from "./fabric-tab";
+import { MaterialPicker } from "./material-picker";
 import { PersonaliseTab } from "./personalise-tab";
-import { composeGarment, decorationDataUrl, fabricFieldFor, loadImage, offFabricOverlay, type ClientFill, type ClientPrint } from "./recolor";
+import { composeGarment, decorationDataUrl, fabricFieldFor, loadImage, offFabricOverlay, type ClientFill, type ClientMaterial, type ClientPrint } from "./recolor";
 import { StyleTab } from "./style-tab";
 
 const HISTORY_LIMIT = 50;
@@ -207,6 +209,22 @@ export function DesignEditor(props: DesignEditorProps) {
     return { front: fills("front"), back: fills("back") };
   }, [config.regions, pictures, spec.parts, props.imageUrls, clientPrint]);
 
+  // The chosen fabric's look over the whole garment, as the server draws it (plan.material).
+  const materialBySide = useMemo(() => {
+    const id = spec.material;
+    if (!id || id === config.materials.default || !hasMaterialLook(id)) return { front: null, back: null };
+    const forSide = (s: "front" | "back"): ClientMaterial => ({
+      id,
+      pictureWidthCm: widthCm,
+      maskUrls: config.regions.flatMap((r) => {
+        const key = pictures[s].maskFor(r.id);
+        const url = key ? props.imageUrls[key] : undefined;
+        return url ? [url] : [];
+      }),
+    });
+    return { front: forSide("front"), back: forSide("back") };
+  }, [spec.material, config.materials.default, config.regions, pictures, props.imageUrls, widthCm]);
+
   // Over each side: the garment off the fabric, to trim items in areas that keep to the fabric. Each
   // overlay remembers the garment picture it was made from and is only used while that one is shown.
   type Trim = { garment: HTMLCanvasElement; overlay: HTMLCanvasElement };
@@ -272,7 +290,7 @@ export function DesignEditor(props: DesignEditorProps) {
       if (!url) {
         continue;
       }
-      void composeGarment(url, fillsBySide[s], 900, config.recolor)
+      void composeGarment(url, fillsBySide[s], 900, config.recolor, materialBySide[s])
         .then((canvas) => {
           if (!cancelled) {
             setGarments((g) => ({ ...g, [s]: canvas }));
@@ -283,7 +301,7 @@ export function DesignEditor(props: DesignEditorProps) {
     return () => {
       cancelled = true;
     };
-  }, [fillsBySide, pictures, props.imageUrls, config.recolor]);
+  }, [fillsBySide, materialBySide, pictures, props.imageUrls, config.recolor]);
 
   // ── editing helpers ────────────────────────────────────────────────────────
   function commit(next: DesignSpec | ((current: DesignSpec) => DesignSpec)) {
@@ -740,11 +758,26 @@ export function DesignEditor(props: DesignEditorProps) {
         {/* Panels stay mounted (hidden when inactive), so the AI box keeps polling and nothing resets. */}
         <div className="min-h-[24rem] pt-2">
           <div role="tabpanel" id="panel-fabric" aria-labelledby="tab-fabric" hidden={tab !== "fabric"}>
-            {colorableRegions.length > 0 ? (
-              <FabricTab config={config} spec={spec} regions={colorableRegions} noun={garment.noun} uploadUrls={uploadUrls} uploadState={uploadState} onUpload={uploadAsset} onChangeParts={(change) => commit((s) => ({ ...s, parts: change(s.parts) }))} />
-            ) : (
-              <p className="text-sm text-muted-foreground">This {garment.noun} comes in one fabric.</p>
-            )}
+            <div className="flex flex-col gap-5">
+              {config.materials.options.length > 1 && (
+                <MaterialPicker
+                  materials={config.materials}
+                  value={spec.material ?? config.materials.default}
+                  // The garment's own fabric is stored as no choice, so designs read the same as before.
+                  onChoose={(id) =>
+                    commit((s) => {
+                      const { material: _old, ...rest } = s;
+                      return id === config.materials.default ? rest : { ...rest, material: id };
+                    })
+                  }
+                />
+              )}
+              {colorableRegions.length > 0 ? (
+                <FabricTab config={config} spec={spec} regions={colorableRegions} noun={garment.noun} uploadUrls={uploadUrls} uploadState={uploadState} onUpload={uploadAsset} onChangeParts={(change) => commit((s) => ({ ...s, parts: change(s.parts) }))} />
+              ) : (
+                config.materials.options.length <= 1 && <p className="text-sm text-muted-foreground">This {garment.noun} comes in one fabric.</p>
+              )}
+            </div>
           </div>
           <div role="tabpanel" id="panel-style" aria-labelledby="tab-style" hidden={tab !== "style"}>
             <StyleTab
@@ -804,6 +837,7 @@ export function DesignEditor(props: DesignEditorProps) {
           <div role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden={tab !== "ai"}>
             {props.aiEnabled ? (
               <AiBox
+                garmentType={config.garmentType}
                 initialJobId={props.initialAiJobId ?? null}
                 designId={designId}
                 spec={spec}

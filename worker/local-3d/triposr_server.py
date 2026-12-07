@@ -12,6 +12,9 @@ vertex, Y up, as a GLB. Only safetensors are loaded (never pickles), from the fo
 fills and checks; TripoSR's code comes from the commit the setup pinned. Nothing is logged except these
 lines; images and paths never reach stderr.
 
+A Mac with 16 GB or more ("roomy", set by lib/ai/providers/machine.ts) keeps attention whole and makes the
+mesh on the GPU with a full-precision copy of the decoder: the same model, only faster.
+
 The method (a transformer predicting a triplane NeRF from one picture, then marching cubes) is TripoSR's
 (Tochilkin et al., 2024; MIT). On an 8 GB Mac the transformer runs in half precision with attention one
 head at a time, and the mesh is made on the CPU with a CPU copy of the small colour/density decoder.
@@ -36,6 +39,9 @@ from PIL import Image  # noqa: E402
 from safetensors.torch import load_file  # noqa: E402
 
 DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
+ROOMY = os.environ.get("CLOTHSEEKER_MODEL_MEMORY") == "roomy"
+# Where the mesh is made: the GPU with room, else the CPU.
+MESH_DEVICE = DEVICE if ROOMY else "cpu"
 _attention = F.scaled_dot_product_attention
 
 
@@ -46,7 +52,8 @@ def _sliced_attention(q, k, v, *args, **kwargs):
     return torch.cat([_attention(q[:, h : h + 1], k[:, h : h + 1], v[:, h : h + 1], *args, **kwargs) for h in range(q.shape[1])], dim=1)
 
 
-F.scaled_dot_product_attention = _sliced_attention
+if not ROOMY:
+    F.scaled_dot_product_attention = _sliced_attention
 
 import tsr.models.tokenizers.image as image_tokenizer  # noqa: E402
 
@@ -62,16 +69,19 @@ def load():
     OmegaConf.resolve(config)
     model = TSR(config)
     model.load_state_dict(load_file(os.path.join(WEIGHTS, "TripoSR", "model.safetensors")))
-    model.renderer.set_chunk_size(2048)
+    # Points asked of the decoder at once while making the mesh: small batches on the CPU, big on the GPU.
+    model.renderer.set_chunk_size(65536 if MESH_DEVICE != "cpu" else 2048)
     model.eval()
-    cpu_decoder = copy.deepcopy(model.decoder).float()
+    # A full-precision copy of the small colour/density decoder makes the mesh.
+    mesh_decoder = copy.deepcopy(model.decoder).float()
     model.to(DEVICE)
     if DEVICE == "mps":
         model.half()
-    return model, cpu_decoder
+    mesh_decoder.to(MESH_DEVICE)
+    return model, mesh_decoder
 
 
-def build(model, cpu_decoder, request):
+def build(model, mesh_decoder, request):
     image = Image.open(request["picture"])
     image.load()
     if image.width * image.height > 4096 * 4096:
@@ -84,11 +94,11 @@ def build(model, cpu_decoder, request):
     half = DEVICE == "mps"
     with torch.no_grad(), torch.autocast(device_type=DEVICE, dtype=torch.float16, enabled=half):
         codes = model([image], device=DEVICE)
-    codes = codes.float().cpu()
-    if DEVICE == "mps":
+    codes = codes.float().to(MESH_DEVICE)
+    if DEVICE == "mps" and not ROOMY:
         torch.mps.empty_cache()
     on_device = model.decoder
-    model.decoder = cpu_decoder
+    model.decoder = mesh_decoder
     try:
         with torch.no_grad():
             mesh = model.extract_mesh(codes, True, resolution=request["resolution"])[0]
@@ -119,7 +129,7 @@ def reply(message):
 
 
 def main():
-    model, cpu_decoder = load()
+    model, mesh_decoder = load()
     reply({"ready": True, "device": DEVICE})
     for line in sys.stdin:
         try:
@@ -131,7 +141,7 @@ def main():
             continue
         start = time.time()
         try:
-            build(model, cpu_decoder, request)
+            build(model, mesh_decoder, request)
             reply({"id": request["id"], "ok": True, "ms": round((time.time() - start) * 1000)})
         except (OSError, ValueError):
             reply({"id": request["id"], "ok": False, "error": "INVALID_REQUEST"})

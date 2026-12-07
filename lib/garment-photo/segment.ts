@@ -149,6 +149,50 @@ function fillSmallHoles(mask: Mask, maxHole: number): Mask {
   return out;
 }
 
+/**
+ * Adds the pieces of dress-coloured fabric that trim cuts off from the rest: a button placket edged with
+ * piping, a panel between two rows of embroidery. They aren't holes (a placket opens onto the collar and
+ * the neck), so fillSmallHoles leaves them out. A piece counts when it is big enough and nearly all of it
+ * lies between the garment's left and right edges in its rows.
+ */
+function withEnclosedPieces(garment: Mask, dressColoured: Mask, minSize: number): Mask {
+  const { width, height } = garment;
+  const first = new Int32Array(height).fill(-1);
+  const last = new Int32Array(height).fill(-1);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!garment.data[y * width + x]) continue;
+      if (first[y] === -1) first[y] = x;
+      last[y] = x;
+    }
+  }
+  const out = { ...garment, data: Uint8Array.from(garment.data) };
+  const seen = new Uint8Array(width * height);
+  const stack: number[] = [];
+  for (let start = 0; start < garment.data.length; start += 1) {
+    if (!dressColoured.data[start] || garment.data[start] || seen[start]) continue;
+    const piece: number[] = [];
+    let enclosed = 0;
+    stack.push(start);
+    seen[start] = 1;
+    while (stack.length > 0) {
+      const i = stack.pop() ?? 0;
+      piece.push(i);
+      const x = i % width;
+      const y = Math.floor(i / width);
+      if (x > (first[y] ?? -1) && x < (last[y] ?? -1)) enclosed += 1;
+      for (const j of [i - width, i + width, x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1]) {
+        if (j >= 0 && j < garment.data.length && dressColoured.data[j] && !garment.data[j] && !seen[j]) {
+          seen[j] = 1;
+          stack.push(j);
+        }
+      }
+    }
+    if (piece.length >= minSize && enclosed >= piece.length * 0.8) for (const i of piece) out.data[i] = 1;
+  }
+  return out;
+}
+
 /** Removes specks: a pixel stays only if most of its 3×3 neighbourhood agrees. */
 function smooth(mask: Mask): Mask {
   const { width, height } = mask;
@@ -189,6 +233,21 @@ function fitPlane(samples: readonly [number, number, number][]): [number, number
   return [det3(col(0)) / d, det3(col(1)) / d, det3(col(2)) / d];
 }
 
+/** How many runs of at least `minRun` pixels row `y` of `mask` has. */
+function pieces(mask: Mask, y: number, minRun: number): number {
+  let count = 0;
+  let run = 0;
+  for (let x = 0; x <= mask.width; x += 1) {
+    if (x < mask.width && mask.data[y * mask.width + x]) {
+      run += 1;
+      continue;
+    }
+    if (run >= minRun) count += 1;
+    run = 0;
+  }
+  return count;
+}
+
 /** Drops thin rows at the top and bottom (mannequin neck knob, stand pole) that match the dress colour. */
 function trimThinEnds(mask: Mask): Mask {
   const { width, height } = mask;
@@ -209,9 +268,10 @@ function trimThinEnds(mask: Mask): Mask {
       break;
     }
   }
-  // Above it: clear thin rows from the top until the dress gets wide.
+  // Above it: clear thin rows from the top until the dress gets wide. A neck knob is one piece in the
+  // middle; two pieces side by side are the tops of the shoulders either side of a collar, and stay.
   for (let y = 0; y < widestY; y += 1) {
-    if ((widths[y] ?? 0) >= thin) break;
+    if ((widths[y] ?? 0) >= thin || pieces(mask, y, 3) >= 2) break;
     out.data.fill(0, y * width, (y + 1) * width);
   }
   return out;
@@ -330,18 +390,36 @@ export function findGarment(image: RgbImage, options: { colours?: "one" | "sever
   const lightnessWeight = dressChroma < 12 ? 0.6 : dressL < 35 ? 0.15 : 0.3;
   const dressThreshold = Math.max(8, Math.min(28, contrast * 0.85));
 
+  // Light falling on coloured fabric (a shoulder lit from above) makes it lighter and more saturated,
+  // but keeps its hue: such pixels count too. Dark fabric (navy) looks nearly grey in its median, yet
+  // its hue holds and its lit parts are much more saturated. Not for faint light colours (beige,
+  // pastels), whose hue a cream mannequin can share, nor black, which has no hue.
+  const dressHue = Math.atan2(dress[2] ?? 0, dress[1] ?? 0);
+  const hued = dressChroma >= 20 || (dressL < 35 && dressChroma >= 8);
+  const sameHue = (i: number) => {
+    if (!hued) return false;
+    const a = lab[i + 1] ?? 0;
+    const b = lab[i + 2] ?? 0;
+    const chroma = Math.hypot(a, b);
+    if (chroma < Math.max(12, dressChroma * 0.6) || chroma > Math.max(dressChroma * 1.8, 40)) return false;
+    const turn = Math.abs(Math.atan2(b, a) - dressHue);
+    return Math.min(turn, 2 * Math.PI - turn) < (12 * Math.PI) / 180;
+  };
+
   const mask = emptyMask(width, height);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = at(x, y);
       const toDress = Math.hypot(((lab[i] ?? 0) - dressL) * lightnessWeight, (lab[i + 1] ?? 0) - (dress[1] ?? 0), (lab[i + 2] ?? 0) - (dress[2] ?? 0));
       const toAnother = colours.some((c) => Math.hypot(((lab[i] ?? 0) - c[0]) * 0.4, (lab[i + 1] ?? 0) - c[1], (lab[i + 2] ?? 0) - c[2]) < dressThreshold);
-      mask.data[y * width + x] = toBg(x, y) > bgThreshold && (toDress < dressThreshold || toAnother) ? 1 : 0;
+      mask.data[y * width + x] = toBg(x, y) > bgThreshold && (toDress < dressThreshold || toAnother || sameHue(i)) ? 1 : 0;
     }
   }
   // Closing fills notches along the edge (highlights on pale fabric); gaps beside hanging sleeves are wider.
   const radius = Math.max(1, Math.round(width / 200));
-  let garment = fillSmallHoles(close(largestComponent(trimThinEnds(largestComponent(smooth(mask)))), radius), Math.round(width * height * 0.004));
+  const smoothed = smooth(mask);
+  let garment = fillSmallHoles(close(largestComponent(trimThinEnds(largestComponent(smoothed))), radius), Math.round(width * height * 0.004));
+  garment = fillSmallHoles(withEnclosedPieces(garment, smoothed, Math.round(width * height * 0.0005)), Math.round(width * height * 0.004));
   if (options.colours === "several") {
     // A pale shirt inside an open jacket barely differs from a pale backdrop: within each row of the
     // garment, whatever isn't quite backdrop is garment too (real gaps, e.g. beside a sleeve, stay open).
@@ -361,6 +439,49 @@ export function findGarment(image: RgbImage, options: { colours?: "one" | "sever
     garment = fillSmallHoles(smooth(filled), Math.round(width * height * 0.004));
   }
   if (maskArea(garment) < width * height * 0.03) throw new SegmentationError("The dress is too small or wasn't found");
+  // The soft rim where the dress meets the backdrop: pixels part dress, part backdrop. Left out, they
+  // keep the old colour as a thin outline round a recoloured dress. A rim pixel's colour lies on the
+  // way from the backdrop's to the dress's, and backdrop is right beside it (where the dress meets the
+  // mannequin, a mix of the two can look like a mix with the backdrop).
+  const rimTolerance = Math.max(6, contrast * 0.25);
+  const besideBackdrop = (x: number, y: number) => {
+    for (let dy = -2; dy <= 2; dy += 1) {
+      for (let dx = -2; dx <= 2; dx += 1) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < width && yy < height && toBg(xx, yy) < bgThreshold) return true;
+      }
+    }
+    return false;
+  };
+  const isRim = (x: number, y: number) => {
+    if (!besideBackdrop(x, y)) return false;
+    const i = at(x, y);
+    const bg = [bgAt(x, y, 0), bgAt(x, y, 1), bgAt(x, y, 2)];
+    const span = dress.map((d, k) => d - (bg[k] ?? 0));
+    const along = span.reduce((n, d, k) => n + d * ((lab[i + k] ?? 0) - (bg[k] ?? 0)), 0) / Math.max(1e-6, span.reduce((n, d) => n + d * d, 0));
+    if (along < 0.2 || along > 1.2) return false;
+    return Math.hypot(...span.map((d, k) => (lab[i + k] ?? 0) - (bg[k] ?? 0) - d * along)) < rimTolerance;
+  };
+  // Only within the rows the garment already spans: its top and bottom (shoulders, hem) are measured.
+  let topRow = height;
+  let bottomRow = -1;
+  for (let i = 0; i < garment.data.length; i += 1) {
+    if (!garment.data[i]) continue;
+    topRow = Math.min(topRow, Math.floor(i / width));
+    bottomRow = Math.max(bottomRow, Math.floor(i / width));
+  }
+  for (let pass = 0; pass < 2; pass += 1) {
+    const grown = Uint8Array.from(garment.data);
+    for (let y = Math.max(1, topRow); y <= Math.min(height - 2, bottomRow); y += 1) {
+      for (let x = 1; x < width - 1; x += 1) {
+        const i = y * width + x;
+        if (garment.data[i] || !(garment.data[i - 1] || garment.data[i + 1] || garment.data[i - width] || garment.data[i + width])) continue;
+        if (isRim(x, y)) grown[i] = 1;
+      }
+    }
+    garment = { ...garment, data: grown };
+  }
   return garment;
 }
 

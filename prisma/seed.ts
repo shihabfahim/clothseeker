@@ -13,6 +13,7 @@ import { serverEnvSchema, parseEnv } from "@/lib/env/schema";
 import { storeProductImage } from "@/lib/admin/media";
 import { majorToMinor } from "@/lib/money";
 import { DEFAULT_TEMPLATE_CONFIG, defaultTemplateConfig } from "@/lib/catalog/default-template";
+import { defaultMaterials } from "@/lib/catalog/materials";
 import { pictureGroups } from "@/lib/garment-photo/style-files";
 import { BUCKETS } from "@/lib/storage/buckets";
 import { buildObjectKey } from "@/lib/storage/object-key";
@@ -302,7 +303,9 @@ async function seedCatalog(db: PrismaClient, supabase: SupabaseClient): Promise<
         log("seed.template_skipped", { slug: p.slug, reason: "no catalogue photo yet" });
         continue;
       }
-      const { config, drawn, replaced } = build;
+      const { drawn, replaced } = build;
+      // Made in its own fabric, offering the usual others for its kind of garment.
+      const config = templateConfigSchema.parse({ ...build.config, materials: defaultMaterials(p.garmentType ?? "dress", p.material) });
       await db.customizationTemplate.upsert({
         where: { productId: product.id },
         create: { productId: product.id, version: 1, config, aiEnabled: true, isActive: true },

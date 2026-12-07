@@ -6,6 +6,7 @@ import { FINISH_LABEL } from "@/lib/catalog/finishes";
 import { printDpi, PRINTABLE_DPI } from "@/lib/cutouts/rules";
 import { cutoutsByKey } from "@/lib/cutouts/service";
 import { FONTS } from "@/lib/catalog/fonts";
+import { MATERIALS } from "@/lib/catalog/materials";
 import { PATTERNS } from "@/lib/catalog/patterns";
 import type { PrismaClient } from "@/lib/db/client";
 import type { StorageAdapter } from "@/lib/storage/adapter";
@@ -81,6 +82,7 @@ export async function specSheetData(
     template = null;
   }
 
+  const fabric = spec.data.material ?? template?.materials.default;
   const regionLabel = (id: string) => template?.regions.find((r) => r.id === id)?.label ?? id;
   const areaLabel = (id: string) => template?.placementAreas.find((a) => a.id === id)?.label ?? id;
   const cutouts = await cutoutsByKey(db, spec.data.layers.flatMap((l) => (l.kind === "image" ? [l.image.assetKey] : [])));
@@ -96,11 +98,15 @@ export async function specSheetData(
           ? printDescription(part.print, template)
           : null,
     })),
-    // The template's groups when it's still readable, else whatever the design recorded.
-    styleOptions: (template ? templateStyleGroups(template) : STYLE_GROUP_IDS.filter((g) => spec.data.styleOptions[g] !== undefined)).map((group) => ({
-      group: STYLE_GROUP_LABEL[group],
-      option: (template ? styleOptionsFor(template, group) : []).find((o) => o.id === spec.data.styleOptions[group])?.label ?? spec.data.styleOptions[group] ?? "",
-    })),
+    // The fabric first (the garment's own when the design didn't choose one), then the template's style
+    // groups when it's still readable, else whatever the design recorded.
+    styleOptions: [
+      ...(fabric ? [{ group: "Fabric", option: MATERIALS[fabric].label }] : []),
+      ...(template ? templateStyleGroups(template) : STYLE_GROUP_IDS.filter((g) => spec.data.styleOptions[g] !== undefined)).map((group) => ({
+        group: STYLE_GROUP_LABEL[group],
+        option: (template ? styleOptionsFor(template, group) : []).find((o) => o.id === spec.data.styleOptions[group])?.label ?? spec.data.styleOptions[group] ?? "",
+      })),
+    ],
     layers: spec.data.layers.map((layer) => ({
       area: areaLabel(layer.areaId),
       // Embroidered and sequinned items say so first; their artwork is in the area's placement file.

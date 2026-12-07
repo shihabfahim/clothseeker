@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { safeNextPath } from "@/lib/auth/safe-next";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getPrisma } from "@/lib/db";
+import { getClientEnv } from "@/lib/env/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type AuthFormState = { error?: string; notice?: string };
@@ -92,4 +94,64 @@ export async function signOut(): Promise<void> {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();
   redirect("/");
+}
+
+const resetRequestSchema = z.object({ email });
+
+// Same reply whether or not the email has an account, so the form can't be used to find accounts.
+const RESET_SENT =
+  "If an account uses that email, we've sent it a link to choose a new password. The link works for 1 hour.";
+
+export async function requestPasswordReset(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const parsed = resetRequestSchema.safeParse({ email: field(formData, "email") });
+  if (!parsed.success) {
+    return { error: "Enter a valid email address." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
+    redirectTo: new URL("/auth/confirm", getClientEnv().NEXT_PUBLIC_APP_URL).toString(),
+  });
+  if (error) {
+    if (error.status === 429) {
+      return { error: "Too many requests. Wait a few minutes, then try again." };
+    }
+    console.error(JSON.stringify({ level: "error", msg: "auth.reset_request_failed", error: error.code ?? error.name }));
+  }
+  return { notice: RESET_SENT };
+}
+
+const newPasswordSchema = z
+  .object({ password, confirm: z.string().max(72) })
+  .refine((v) => v.password === v.confirm, { message: "The two passwords don't match.", path: ["confirm"] });
+
+export async function updatePassword(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const parsed = newPasswordSchema.safeParse({
+    password: field(formData, "password"),
+    confirm: field(formData, "confirm"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  // The reset link signed the customer in; without that session there's nobody to update.
+  const user = await getCurrentUser();
+  if (!user) {
+    return { error: "Your reset link has expired. Ask for a new one." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (error) {
+    if (error.code === "same_password") {
+      return { error: "Choose a password that's different from your old one." };
+    }
+    if (error.code === "weak_password") {
+      return { error: "That password is too easy to guess. Try a longer one." };
+    }
+    console.error(JSON.stringify({ level: "error", msg: "auth.password_update_failed", error: error.code ?? error.name }));
+    return { error: "We couldn't change your password. Try again." };
+  }
+
+  redirect(user.role === "ADMIN" ? "/admin" : "/");
 }

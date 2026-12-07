@@ -8,7 +8,7 @@ const password = process.env.SEED_DEMO_PASSWORD ?? "clothseeker-demo";
 
 async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -67,20 +67,16 @@ test.describe("@supabase design screen", () => {
     await expect(page.getByTestId("custom-line").filter({ hasText: "Linen Wrap Dress" })).toHaveCount(0);
   });
 
-  test("a signed-out visitor's design survives signing in", async ({ page }) => {
-    test.setTimeout(90_000);
-    await openLinenDesigner(page);
-    await openDesignTab(page, "Personalise");
-    await page.getByLabel("New text").fill("Keep me");
-    await page.getByRole("button", { name: /Add text/ }).click();
-    await page.getByRole("button", { name: "Save design" }).click();
-
-    await expect(page).toHaveURL(/\/login\?next=%2Fcustomize%2F/);
+  test("a signed-out visitor signs in first, then lands on the design screen", async ({ page }) => {
+    await page.goto("/products/linen-wrap-dress");
+    await expect(page.getByRole("link", { name: "Customize this dress" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Sign in to customize or try it on" }).click();
     await signIn(page, "ava@example.test");
-    await expect(page).toHaveURL(/\/customize\/[0-9a-f-]{36}$/);
-    await expect(page.getByTestId("price-breakdown")).toContainText("Text");
-    await expect(page.getByText("Unsaved changes").or(page.getByRole("button", { name: "Save design" }))).toBeVisible();
+    await expect(page).toHaveURL(/\/products\/linen-wrap-dress$/);
+    await page.getByRole("link", { name: "Customize this dress" }).click();
+    await expect(page.getByRole("heading", { name: "Design your Linen Wrap Dress" })).toBeVisible();
   });
+
 
   test("a decoration gets a second colour, an outline and becomes a priced border that saves", async ({ page }) => {
     test.setTimeout(90_000);
@@ -174,7 +170,35 @@ test.describe("@supabase design screen", () => {
     await expect(page.getByTestId("price-breakdown")).toContainText("Sequins");
   });
 
+  test("the dress can be made in another fabric, priced on top and kept when saved", async ({ page }) => {
+    test.setTimeout(90_000);
+    await signUpFreshCustomer(page);
+    await openLinenDesigner(page);
+    await openDesignTab(page, "Fabric");
+    const fabrics = page.getByTestId("material-grid");
+    // The linen wrap dress is made in linen: included in its price.
+    await expect(fabrics.getByRole("button", { name: "Linen", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(fabrics.getByRole("button", { name: "Linen", exact: true })).toContainText("Included");
+    const total = page.getByTestId("design-total");
+    const before = await total.textContent();
+    await fabrics.getByRole("button", { name: "Silk", exact: true }).click();
+    await expect(page.getByTestId("material-details")).toContainText("Silk");
+    await expect(page.getByTestId("price-breakdown")).toContainText("Fabric: Silk");
+    await expect(total).not.toHaveText(before ?? "");
+    await page.getByRole("button", { name: "Save design" }).click();
+    await expect(page.getByRole("status")).toContainText("Design saved");
+    await expect(page).toHaveURL(/[?&]design=[0-9a-f-]{36}/);
+    await page.reload();
+    await openDesignTab(page, "Fabric");
+    await expect(page.getByTestId("material-grid").getByRole("button", { name: "Silk", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("price-breakdown")).toContainText("Fabric: Silk");
+    // Back to its own fabric: no extra line.
+    await page.getByTestId("material-grid").getByRole("button", { name: "Linen", exact: true }).click();
+    await expect(page.getByTestId("price-breakdown")).not.toContainText("Fabric:");
+  });
+
   test("dresses without a live template show a friendly page", async ({ page }) => {
+    await signUpFreshCustomer(page);
     await page.goto("/customize/11111111-1111-4111-8111-111111111111");
     await expect(page.getByTestId("not-customizable")).toContainText("This item can't be customized");
   });

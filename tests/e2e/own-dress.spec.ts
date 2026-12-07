@@ -25,13 +25,10 @@ async function uploadAndChoose(page: Page, choice: RegExp) {
   await expect(page).toHaveURL(/\/customize\/[0-9a-f-]{36}\?design=[0-9a-f-]{36}/, { timeout: 60_000 });
 }
 
-test("the upload page offers just the dress photo, and signed-out visitors sign in first", async ({ page }) => {
+test("signed-out visitors sign in before they can upload their dress", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Upload your dress" }).first().click();
-  await expect(page).toHaveURL(/\/design\/upload$/);
-  await expect(page.getByTestId("start-photo")).toBeVisible();
-  await expect(page.getByTestId("start-description")).toHaveCount(0);
-  await expect(page.getByText("You'll be asked to sign in first.")).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?next=%2Fdesign%2Fupload$/);
 });
 
 test.describe("@supabase your own dress", () => {
@@ -39,6 +36,8 @@ test.describe("@supabase your own dress", () => {
     test.setTimeout(150_000);
     await signUpFreshCustomer(page);
     await page.goto("/design/upload");
+    // The upload page offers just the dress photo.
+    await expect(page.getByTestId("start-description")).toHaveCount(0);
     await page.getByLabel("Upload a dress photo").setInputFiles({ name: "my-sketch.png", mimeType: "image/png", buffer: await sketchDrawing() });
     const choices = page.getByTestId("photo-choices");
     await expect(choices).toBeVisible({ timeout: 30_000 });

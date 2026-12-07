@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { activationProblems } from "@/lib/admin/templates";
 import { DECORATION_IDS } from "@/lib/catalog/decorations";
-import { DEFAULT_TEMPLATE_CONFIG } from "@/lib/catalog/default-template";
+import { DEFAULT_PANJABI_TEMPLATE_CONFIG, DEFAULT_TEMPLATE_CONFIG } from "@/lib/catalog/default-template";
 import { parseTemplateConfig, TemplateConfigError, templateConfigSchema, templateImageKeys } from "@/types/template";
 
 const KEY = "3f2b8a52-6c1e-4b7a-9d0f-1a2b3c4d5e6f/template/11111111-2222-4333-8444-555555555555.webp";
@@ -27,9 +27,9 @@ describe("template config", () => {
     expect(templateConfigSchema.safeParse(DEFAULT_TEMPLATE_CONFIG).success).toBe(true);
   });
 
-  it("upgrades v1 configs all the way to v6 with default rects, fonts, add-ons and empty masks", () => {
+  it("upgrades v1 configs all the way to the current version with default rects, fonts, add-ons and empty masks", () => {
     const upgraded = parseTemplateConfig(v1);
-    expect(upgraded.schemaVersion).toBe(7);
+    expect(upgraded.schemaVersion).toBe(8);
     expect(upgraded.styleVariants).toEqual([]);
     expect(upgraded.recolor).toBe("multiply");
     expect(upgraded.garmentType).toBe("dress");
@@ -45,13 +45,13 @@ describe("template config", () => {
   });
 
   it("rejects unknown versions and configs without a version", () => {
-    expect(() => parseTemplateConfig({ ...DEFAULT_TEMPLATE_CONFIG, schemaVersion: 8 })).toThrow(TemplateConfigError);
+    expect(() => parseTemplateConfig({ ...DEFAULT_TEMPLATE_CONFIG, schemaVersion: 9 })).toThrow(TemplateConfigError);
     expect(() => parseTemplateConfig({ ...DEFAULT_TEMPLATE_CONFIG, schemaVersion: 0 })).toThrow(TemplateConfigError);
     expect(() => parseTemplateConfig({ regions: [] })).toThrow(TemplateConfigError);
   });
 
   it("upgrades v6 configs by offering embroidery and sequins at the default prices", () => {
-    const { finishes: _f, ...v6 } = DEFAULT_TEMPLATE_CONFIG;
+    const { finishes: _f, materials: _m, ...v6 } = DEFAULT_TEMPLATE_CONFIG;
     expect(parseTemplateConfig({ ...v6, schemaVersion: 6 }).finishes).toEqual({ embroidery: 25_000, sequins: 35_000 });
     // null switches a finish off.
     expect(parseTemplateConfig({ ...DEFAULT_TEMPLATE_CONFIG, finishes: { embroidery: null, sequins: 35_000 } }).finishes.embroidery).toBeNull();
@@ -61,14 +61,34 @@ describe("template config", () => {
     const { allowedDecorations: _d, styleVariants: _s, recolor: _r, garmentType: _g, ...v2 } = DEFAULT_TEMPLATE_CONFIG;
     const raw = { ...v2, schemaVersion: 2, regions: v2.regions.map(({ masks: _m, ...r }) => r) };
     const upgraded = parseTemplateConfig(raw);
-    expect(upgraded.schemaVersion).toBe(7);
+    expect(upgraded.schemaVersion).toBe(8);
     expect(upgraded.regions.every((r) => JSON.stringify(r.masks) === "{}")).toBe(true);
   });
 
   it("upgrades v3 configs by adding an empty list of style pictures", () => {
-    const { styleVariants: _s, recolor: _r, garmentType: _g, finishes: _f, ...v3 } = DEFAULT_TEMPLATE_CONFIG;
+    const { styleVariants: _s, recolor: _r, garmentType: _g, finishes: _f, materials: _m, ...v3 } = DEFAULT_TEMPLATE_CONFIG;
     const upgraded = parseTemplateConfig({ ...v3, schemaVersion: 3 });
-    expect(upgraded).toEqual({ ...DEFAULT_TEMPLATE_CONFIG, schemaVersion: 7, styleVariants: [], recolor: "multiply" });
+    expect(upgraded).toEqual({ ...DEFAULT_TEMPLATE_CONFIG, schemaVersion: 8, styleVariants: [], recolor: "multiply" });
+  });
+
+  it("upgrades v7 configs to cotton garments offering the usual fabrics for their kind", () => {
+    const { materials: _m, ...v7 } = DEFAULT_TEMPLATE_CONFIG;
+    const dress = parseTemplateConfig({ ...v7, schemaVersion: 7 }).materials;
+    expect(dress.default).toBe("cotton");
+    expect(dress.options[0]).toEqual({ id: "cotton", addOnPriceMinor: 0 });
+    expect(dress.options.map((o) => o.id)).toContain("silk");
+    expect(dress.options.map((o) => o.id)).not.toContain("wool");
+    const { materials: _pm, ...panjabi } = DEFAULT_PANJABI_TEMPLATE_CONFIG;
+    expect(parseTemplateConfig({ ...panjabi, schemaVersion: 7 }).materials.options.map((o) => o.id)).toEqual(expect.arrayContaining(["linen", "khadi", "silk", "wool"]));
+  });
+
+  it("insists the garment's own fabric is offered, free, and that no fabric is listed twice", () => {
+    const withMaterials = (materials: unknown) => templateConfigSchema.safeParse({ ...DEFAULT_TEMPLATE_CONFIG, materials }).success;
+    expect(withMaterials({ default: "linen", options: [{ id: "linen", addOnPriceMinor: 0 }, { id: "silk", addOnPriceMinor: 150_000 }] })).toBe(true);
+    expect(withMaterials({ default: "linen", options: [{ id: "silk", addOnPriceMinor: 150_000 }] })).toBe(false);
+    expect(withMaterials({ default: "linen", options: [{ id: "linen", addOnPriceMinor: 10_000 }] })).toBe(false);
+    expect(withMaterials({ default: "linen", options: [{ id: "linen", addOnPriceMinor: 0 }, { id: "linen", addOnPriceMinor: 0 }] })).toBe(false);
+    expect(withMaterials({ default: "tweed", options: [{ id: "tweed", addOnPriceMinor: 0 }] })).toBe(false);
   });
 
   it("upgrades v4 configs to multiply recolouring, and accepts photo templates with a starting style", () => {

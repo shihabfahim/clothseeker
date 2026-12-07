@@ -1,4 +1,4 @@
-import { ChevronRight, Palette, Scissors, ShieldCheck, Truck } from "lucide-react";
+import { ChevronRight, LogIn, Palette, Scissors, ShieldCheck, Truck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -83,24 +83,35 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
         {(product.customizable || tryOnImage) && (
           <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
             <p className="text-sm font-medium">{product.customizable ? "Make it yours, or see it on you first" : "See it on you first"}</p>
-            <div className="flex flex-wrap gap-2">
-              {product.customizable && (
-                <Link href={`/customize/${product.id}`} className={buttonVariants({ variant: "default" })}>
-                  <Palette aria-hidden />
-                  Customize this {garment.noun}
-                </Link>
-              )}
-              {tryOnImage && (
-                <TryOnButton
-                  productId={product.id}
-                  slug={product.slug}
-                  signedIn={user?.role === "CUSTOMER"}
-                  noun={garment.noun}
-                  garment={{ type: product.garmentType, sizes, productLengthCm: product.lengthCm }}
-                  mirrorImageUrl={mirrorImageUrl}
-                />
-              )}
-            </div>
+            {/* Signed-out visitors can only browse; designing and trying on need an account. */}
+            {!user ? (
+              <Link
+                href={`/login?next=${encodeURIComponent(`/products/${product.slug}`)}`}
+                className={buttonVariants({ variant: "default", className: "self-start" })}
+              >
+                <LogIn aria-hidden />
+                Sign in to {product.customizable ? "customize or try it on" : "try it on"}
+              </Link>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {product.customizable && (
+                  <Link href={`/customize/${product.id}`} className={buttonVariants({ variant: "default" })}>
+                    <Palette aria-hidden />
+                    Customize this {garment.noun}
+                  </Link>
+                )}
+                {tryOnImage && (
+                  <TryOnButton
+                    productId={product.id}
+                    slug={product.slug}
+                    signedIn={user.role === "CUSTOMER"}
+                    noun={garment.noun}
+                    garment={{ type: product.garmentType, sizes, productLengthCm: product.lengthCm }}
+                    mirrorImageUrl={mirrorImageUrl}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
         <ul className="flex flex-col gap-2.5 text-sm text-muted-foreground">

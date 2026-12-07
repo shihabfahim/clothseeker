@@ -6,6 +6,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 
 import { signIn, signUp, type AuthFormState } from "./actions";
 
@@ -30,11 +31,17 @@ export function AuthForm({ mode, next }: { mode: "sign-in" | "sign-up"; next: st
         <Input id="email" name="email" type="email" autoComplete="email" required maxLength={254} />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="password">Password</Label>
-        <Input
+        <div className="flex items-baseline justify-between gap-2">
+          <Label htmlFor="password">Password</Label>
+          {!isSignUp && (
+            <Link href="/forgot-password" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              Forgot password?
+            </Link>
+          )}
+        </div>
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           autoComplete={isSignUp ? "new-password" : "current-password"}
           required
           minLength={isSignUp ? 8 : 1}

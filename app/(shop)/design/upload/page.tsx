@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { getCurrentUser } from "@/lib/auth/session";
+import { requireUser } from "@/lib/auth/guards";
 
 import { StartForms } from "../start/start-forms";
 
@@ -10,7 +10,8 @@ export const metadata: Metadata = { title: "Upload your dress — ClothSeeker" }
 // make exactly as it is or customise (lib/own-dress), priced by the team. The same form as /design/start's
 // photo part.
 export default async function UploadDressPage() {
-  const user = await getCurrentUser();
+  // Signed-out visitors can only browse products; designing needs an account.
+  const user = await requireUser("/design/upload");
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
@@ -20,7 +21,7 @@ export default async function UploadDressPage() {
           text or embroidery, and try it on. Then we send you a price within 24 hours.
         </p>
       </div>
-      <StartForms signedIn={user?.role === "CUSTOMER"} photoOnly path="/design/upload" />
+      <StartForms signedIn={user.role === "CUSTOMER"} photoOnly path="/design/upload" />
     </div>
   );
 }

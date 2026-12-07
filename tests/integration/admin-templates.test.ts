@@ -13,6 +13,7 @@ import { ForbiddenError } from "@/lib/auth/policy";
 import { getCustomizationTemplate } from "@/lib/catalog/template-loader";
 import { BUCKETS } from "@/lib/storage/buckets";
 import { MemoryStorageAdapter } from "@/lib/storage/memory";
+import { TEMPLATE_CONFIG_VERSION } from "@/types/template";
 
 import { createProduct, createUser, db, resetDatabaseBeforeEach } from "./helpers";
 
@@ -184,6 +185,6 @@ describe("templates", () => {
       },
     });
     const loaded = await getTemplateForEdit(db, storage, admin, product.id);
-    expect(loaded?.config.schemaVersion).toBe(7);
+    expect(loaded?.config.schemaVersion).toBe(TEMPLATE_CONFIG_VERSION);
   });
 });

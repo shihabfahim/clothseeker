@@ -1,11 +1,13 @@
 import type { DecorationId, DecorationLook, DecorationRepeat } from "@/lib/catalog/decorations";
 import type { FinishId } from "@/lib/catalog/finishes";
 import type { FontId } from "@/lib/catalog/fonts";
+import type { MaterialId } from "@/lib/catalog/materials";
 import type { PatternId } from "@/lib/catalog/patterns";
 import type { DesignSpec } from "@/types/design-spec";
 import type { TemplateConfig } from "@/types/template";
 
 import { garmentPicture } from "./garment-variant";
+import { hasMaterialLook } from "./material-look";
 
 // DesignSpec + template → an explicit, ordered, rounded render plan.
 // This is the ONLY input to the renderers: same plan ⇒ same pixels. Keeping it pure makes
@@ -83,6 +85,11 @@ export type RenderPlan = {
   printAreas: AreaPlan[];
   /** All-over prints, one production tile each. */
   printTiles: PrintTile[];
+  /**
+   * A fabric other than the garment's own, whose look is drawn over the garment (lib/design/material-look.ts);
+   * absent otherwise, so plans of garments in their own fabric are unchanged. `pictureWidthCm` sizes its weave.
+   */
+  material?: { id: MaterialId; pictureWidthCm: number };
 };
 
 /**
@@ -185,8 +192,11 @@ export function normalizeForRender(spec: DesignSpec, template: TemplateConfig): 
     return [print.kind === "image" ? { ...base, kind: "image" as const, assetKey: print.assetKey } : { ...base, kind: "decoration" as const, decorationId: print.id, color: print.color.toLowerCase() }];
   });
 
+  const material = spec.material && spec.material !== template.materials.default && hasMaterialLook(spec.material) ? { id: spec.material, pictureWidthCm: r1(widthCm) } : null;
+
   return {
     recolor: template.recolor,
+    ...(material ? { material } : {}),
     printTiles,
     front: sidePlan("front"),
     back: sidePlan("back"),

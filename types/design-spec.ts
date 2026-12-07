@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DECORATION_IDS, OUTLINE_WIDTH, REPEAT_COUNT } from "@/lib/catalog/decorations";
 import { FINISH_IDS } from "@/lib/catalog/finishes";
 import { FONT_IDS } from "@/lib/catalog/fonts";
+import { MATERIAL_IDS } from "@/lib/catalog/materials";
 import { STYLE_GROUP_IDS } from "@/lib/catalog/garment-types";
 import { PATTERN_IDS } from "@/lib/catalog/patterns";
 import { Size } from "@/lib/generated/prisma/enums";
@@ -108,6 +109,8 @@ export const designSpecSchema = z.object({
   size: z.enum(Size),
   /** The chosen option for each of the template's style groups (validated against the template). */
   styleOptions: z.partialRecord(z.enum(STYLE_GROUP_IDS), id),
+  /** The fabric the whole garment is made in; absent = the template's own (validated against the template). */
+  material: z.enum(MATERIAL_IDS).optional(),
   /**
    * Per recolorable region: a color, optionally with either a pattern drawn in a second color or an
    * all-over print (the customer's image or a decoration repeated across the part).

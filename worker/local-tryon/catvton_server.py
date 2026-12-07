@@ -43,6 +43,12 @@ DTYPE = torch.float16 if DEVICE == "mps" else torch.float32
 GUIDANCE = 2.5
 VAE_ON_GPU = DEVICE == "mps"  # see `Pictures`
 VAE_MEMORY = 0.7  # the GPU memory cap while the VAE works, as a share of what macOS recommends (see `Pictures`)
+# How much room the Mac has (set by lib/ai/providers/machine.ts). "tight" (8 GB) slices attention one head
+# at a time and empties the GPU's cache before every step; "roomy" (16 GB or more) runs attention whole and
+# keeps the cache. The arithmetic is the same, so the pictures are too; only the speed differs. The image
+# encoder/decoder works the same way on both (see `Pictures`).
+ROOMY = os.environ.get("CLOTHSEEKER_MODEL_MEMORY") == "roomy"
+ATTENTION_SLICE = 8 if ROOMY else 1  # heads at a time (the UNet has 8)
 ATTENTION_WEIGHTS = "CatVTON/dresscode-16k-512/attention/model.safetensors"  # trained at 512x384, the size we run at
 FEW_STEP_WEIGHTS = "lcm-lora-sdv1-5/pytorch_lora_weights.safetensors"
 
@@ -58,9 +64,9 @@ def load():
     unet = UNet2DConditionModel.from_pretrained(
         os.path.join(WEIGHTS, "stable-diffusion-inpainting"), subfolder="unet", variant="fp16", torch_dtype=DTYPE, use_safetensors=True
     )
-    # Self-attention one head at a time: person + garment is a long sequence, and the full score
-    # matrix wouldn't fit next to the weights on an 8 GB Mac.
-    unet.set_attn_processor({name: (SlicedAttnProcessor(1) if name.endswith("attn1.processor") else SkipCrossAttention()) for name in unet.attn_processors})
+    # Self-attention a few heads at a time: person + garment is a long sequence, and on an 8 GB Mac the
+    # full score matrix wouldn't fit next to the weights (one head at a time there).
+    unet.set_attn_processor({name: (SlicedAttnProcessor(ATTENTION_SLICE) if name.endswith("attn1.processor") else SkipCrossAttention()) for name in unet.attn_processors})
     attn1 = [module for name, module in unet.named_modules() if name.endswith("attn1")]
     for block in attn1:
         # Half-precision scores overflow on these sequences: score and softmax in float32.
@@ -237,7 +243,7 @@ def try_on(unet, pictures, scheduler, few_steps, request):
         return unet(torch.cat([x, inputs[0], cond_input], dim=1).to(DTYPE), t, encoder_hidden_states=None, return_dict=False)[0].float()
 
     for index, t in enumerate(sampler.timesteps):
-        if DEVICE == "mps":
+        if DEVICE == "mps" and not ROOMY:
             torch.mps.empty_cache()
         x = sampler.scale_model_input(latents, t)
         with_garment = predict(x, t, inputs[2])
@@ -308,6 +314,10 @@ def main():
             reply({"id": request["id"], "ok": False, "error": "OUT_OF_MEMORY" if "out of memory" in str(error) else "FAILED"})
         except Exception:
             reply({"id": request["id"], "ok": False, "error": "FAILED"})
+        finally:
+            # Between try-ons, the GPU's working memory goes back to the Mac (the weights stay loaded).
+            if DEVICE == "mps":
+                torch.mps.empty_cache()
 
 
 if __name__ == "__main__":

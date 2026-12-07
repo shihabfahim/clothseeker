@@ -121,6 +121,10 @@ export function validateDesignAgainstTemplate(spec: DesignSpec, template: Templa
     }
   }
 
+  if (spec.material && !template.materials.options.some((o) => o.id === spec.material)) {
+    add("material", `That fabric isn't available for this ${noun}.`);
+  }
+
   const allowedColors = new Set(template.allowedColors.map((c) => c.hex.toLowerCase()));
   const recolorable = new Map(template.regions.filter((r) => r.recolorable).map((r) => [r.id, r]));
   for (const [regionId, part] of Object.entries(spec.parts)) {
