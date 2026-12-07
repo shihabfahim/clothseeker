@@ -75,7 +75,7 @@ The major updates to the project: what changed, when, and who did it.
 - AI design box, virtual try-on, starting a design from a photo or description, tailoring quotes.
 - Disputes, logo flags, AI health, audit log and customer emails.
 
-### Store basics (phases 0–4) — 2026-10-06 to 2026-10-08 — <name>
+### Store basics (phases 0–4) — 2026-10-06 to 2026-10-08 — <Tonmoy Biswas>
 
 - Single-brand ClothSeeker store: shop, sign-in and roles, Buy Now, admin catalogue and template editor.
 - Custom design screen with pricing and print files; checkout with simulated payments and order tracking.
